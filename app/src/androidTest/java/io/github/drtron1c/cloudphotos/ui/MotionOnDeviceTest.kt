@@ -90,6 +90,14 @@ class MotionOnDeviceTest {
 
     private fun magenta(c: Int) = android.graphics.Color.red(c) > 180 && android.graphics.Color.green(c) < 90 && android.graphics.Color.blue(c) > 180
 
+    /** The screen as it is this instant (no waiting for animations to finish, unlike captureToImage). */
+    private fun screen(): Bitmap {
+        rule.mainClock.advanceTimeByFrame()
+        Thread.sleep(120)
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        return shot.copy(Bitmap.Config.ARGB_8888, false)
+    }
+
     @Test
     fun pushSlidesInWhileTheScreenBelowDriftsAndDims() {
         var entries by mutableStateOf(listOf<Pair<Int, Route>>())
@@ -107,7 +115,7 @@ class MotionOnDeviceTest {
         rule.mainClock.autoAdvance = false
         entries = listOf(0 to Route.Settings)
         rule.mainClock.advanceTimeBy(140)
-        val mid = rule.onNodeWithTag("space").captureToImage().asAndroidBitmap()
+        val mid = screen()
         kit.save(mid, "motion-push-mid.png")
         val green = bounds(mid) { android.graphics.Color.green(it) > 200 && android.graphics.Color.red(it) < 60 }!!
         val redLeft = mid.getPixel(5, mid.height / 2)
@@ -115,17 +123,17 @@ class MotionOnDeviceTest {
         assertTrue("new screen is part-way in (${green.left})", green.left > mid.width * 0.03f && green.left < mid.width * 0.9f)
         assertTrue("screen below is dimmed", android.graphics.Color.red(redLeft) in 120..250)
         rule.mainClock.advanceTimeBy(800)
-        val end = rule.onNodeWithTag("space").captureToImage().asAndroidBitmap()
+        val end = screen()
         assertTrue("new screen covers everything", bounds(end) { android.graphics.Color.green(it) > 200 && android.graphics.Color.red(it) < 60 }!!.left <= 1f)
         // Back: it slides away to the right.
         entries = emptyList()
         rule.mainClock.advanceTimeBy(120)
-        val leaving = rule.onNodeWithTag("space").captureToImage().asAndroidBitmap()
+        val leaving = screen()
         kit.save(leaving, "motion-pop-mid.png")
         val g2 = bounds(leaving) { android.graphics.Color.green(it) > 200 && android.graphics.Color.red(it) < 60 }
         assertTrue("leaving screen slides right ($g2)", g2 != null && g2.left > 0f)
         rule.mainClock.advanceTimeBy(800)
-        val gone = rule.onNodeWithTag("space").captureToImage().asAndroidBitmap()
+        val gone = screen()
         assertEquals("gone", null, bounds(gone) { android.graphics.Color.green(it) > 200 && android.graphics.Color.red(it) < 60 })
         rule.mainClock.autoAdvance = true
     }
