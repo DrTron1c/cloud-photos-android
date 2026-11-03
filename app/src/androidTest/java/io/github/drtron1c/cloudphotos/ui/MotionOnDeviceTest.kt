@@ -91,9 +91,9 @@ class MotionOnDeviceTest {
 
     private fun magenta(c: Int) = android.graphics.Color.red(c) > 180 && android.graphics.Color.green(c) < 90 && android.graphics.Color.blue(c) > 180
 
-    /** Where a tagged screen is right now, including its slide (layer transforms count). */
+    /** Where a tagged screen's left edge is right now, including its slide (not clipped to the screen). */
     private fun left(tag: String): Float? =
-        runCatching { rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left }.getOrNull()
+        runCatching { rule.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }.getOrNull()
 
     @Test
     fun pushSlidesInWhileTheScreenBelowDriftsAndDims() {
