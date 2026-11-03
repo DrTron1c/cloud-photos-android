@@ -90,7 +90,14 @@ class GlassRenderTest {
         }
         rule.waitForIdle()
         Thread.sleep(500)
-        save(rule.onRoot().captureToImage().asAndroidBitmap(), "glass-$mode.png")
+        // The emulator can be slow to hand over a frame: try a few times.
+        var shot: android.graphics.Bitmap? = null
+        for (attempt in 0 until 4) {
+            shot = runCatching { rule.onRoot().captureToImage().asAndroidBitmap() }.getOrNull()
+            if (shot != null) break
+            Thread.sleep(500)
+        }
+        save(shot ?: rule.onRoot().captureToImage().asAndroidBitmap(), "glass-$mode.png")
     }
 
     private fun save(bmp: Bitmap, name: String) {

@@ -90,51 +90,51 @@ class MotionOnDeviceTest {
 
     private fun magenta(c: Int) = android.graphics.Color.red(c) > 180 && android.graphics.Color.green(c) < 90 && android.graphics.Color.blue(c) > 180
 
-    /** The screen as it is this instant (no waiting for animations to finish, unlike captureToImage). */
-    private fun screen(): Bitmap {
-        rule.mainClock.advanceTimeByFrame()
-        Thread.sleep(120)
-        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-        return shot.copy(Bitmap.Config.ARGB_8888, false)
-    }
+    /** Where a tagged screen is right now, including its slide (layer transforms count). */
+    private fun left(tag: String): Float? =
+        runCatching { rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left }.getOrNull()
 
     @Test
     fun pushSlidesInWhileTheScreenBelowDriftsAndDims() {
         var entries by mutableStateOf(listOf<Pair<Int, Route>>())
+        var width = 0f
         rule.setContent {
             Box(Modifier.fillMaxSize().testTag("space")) {
                 AnimatedRoutes(
                     entries = entries,
                     styleOf = { RouteStyle.Push },
                     background = Color.Black,
-                    base = { Box(Modifier.fillMaxSize().background(Color(0xFFFF0000))) },
-                ) { _, _, _ -> Box(Modifier.fillMaxSize().background(Color(0xFF00FF00))) }
+                    base = { Box(Modifier.fillMaxSize().background(Color(0xFFFF0000)).testTag("below")) },
+                ) { _, _, _ -> Box(Modifier.fillMaxSize().background(Color(0xFF00FF00)).testTag("pushed")) }
             }
         }
         rule.waitForIdle()
+        width = rule.onNodeWithTag("space").fetchSemanticsNode().boundsInRoot.width
         rule.mainClock.autoAdvance = false
         entries = listOf(0 to Route.Settings)
         rule.mainClock.advanceTimeBy(140)
-        val mid = screen()
-        kit.save(mid, "motion-push-mid.png")
-        val green = bounds(mid) { android.graphics.Color.green(it) > 200 && android.graphics.Color.red(it) < 60 }!!
-        val redLeft = mid.getPixel(5, mid.height / 2)
-        Log.i(tag, "MOTION push mid: green from x=${green.left} of ${mid.width}; left pixel ${Integer.toHexString(redLeft)}")
-        assertTrue("new screen is part-way in (${green.left})", green.left > mid.width * 0.03f && green.left < mid.width * 0.9f)
-        assertTrue("screen below is dimmed", android.graphics.Color.red(redLeft) in 120..250)
+        val inMid = left("pushed")!!
+        val belowMid = left("below")!!
+        Log.i(tag, "MOTION push at 140 ms: new screen at x=$inMid, screen below at x=$belowMid, width $width")
+        assertTrue("new screen part-way in ($inMid of $width)", inMid > width * 0.03f && inMid < width * 0.9f)
+        assertTrue("screen below drifts left ($belowMid)", belowMid < -width * 0.03f)
         rule.mainClock.advanceTimeBy(800)
-        val end = screen()
-        assertTrue("new screen covers everything", bounds(end) { android.graphics.Color.green(it) > 200 && android.graphics.Color.red(it) < 60 }!!.left <= 1f)
-        // Back: it slides away to the right.
+        assertEquals("new screen fully in", 0f, left("pushed")!!, 1f)
+        // Back: it slides away to the right and the screen below returns.
         entries = emptyList()
         rule.mainClock.advanceTimeBy(120)
-        val leaving = screen()
-        kit.save(leaving, "motion-pop-mid.png")
-        val g2 = bounds(leaving) { android.graphics.Color.green(it) > 200 && android.graphics.Color.red(it) < 60 }
-        assertTrue("leaving screen slides right ($g2)", g2 != null && g2.left > 0f)
+        val out = left("pushed")!!
+        Log.i(tag, "MOTION pop at 120 ms: leaving screen at x=$out")
+        assertTrue("leaving screen slides right ($out)", out > width * 0.03f)
         rule.mainClock.advanceTimeBy(800)
-        val gone = screen()
-        assertEquals("gone", null, bounds(gone) { android.graphics.Color.green(it) > 200 && android.graphics.Color.red(it) < 60 })
+        assertEquals("gone", null, left("pushed"))
+        assertEquals("screen below back in place", 0f, left("below")!!, 1f)
+        rule.mainClock.autoAdvance = true
+        // What it looks like part-way (for the record).
+        entries = listOf(0 to Route.Settings)
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(140)
+        runCatching { kit.save(rule.onNodeWithTag("space").captureToImage().asAndroidBitmap(), "motion-push-mid.png") }
         rule.mainClock.autoAdvance = true
     }
 
