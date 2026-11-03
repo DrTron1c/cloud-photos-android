@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -163,13 +164,20 @@ fun AnimatedRoutes(
         memo.prev = entries
     }
     val list = memo.shown.values.sortedBy { it.i }
-    Box(Modifier.fillMaxSize()) {
+    // Clipped to its own area: on a tablet, the screen drifting left must never slide over the sidebar.
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         if (base != null) {
             val first = list.firstOrNull()?.takeIf { styleOf(it.route) == RouteStyle.Push }
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { if (first != null) translationX = -0.28f * size.width * first.progress.value }
+                    .graphicsLayer {
+                        if (first != null) {
+                            translationX = -0.28f * size.width * first.progress.value
+                            // Fully covered: not drawn at all, so nothing of it can show (e.g. behind Hidden).
+                            alpha = if (first.progress.value >= 0.999f) 0f else 1f
+                        }
+                    }
                     .drawWithContent {
                         drawContent()
                         if (first != null) drawRect(Color.Black.copy(alpha = 0.12f * first.progress.value))
@@ -201,8 +209,12 @@ fun AnimatedRoutes(
                                 RouteStyle.Zoom -> { alpha = p; val k = 0.94f + 0.06f * p; scaleX = k; scaleY = k }
                                 RouteStyle.Custom -> Unit
                             }
-                            // The screen under a push drifts left (parallax), like iOS.
-                            if (aboveIsPush) translationX += -0.28f * size.width * above!!.progress.value
+                            // The screen under a push drifts left (parallax), like iOS — and once it's
+                            // fully covered it isn't drawn at all.
+                            if (aboveIsPush) {
+                                translationX += -0.28f * size.width * above!!.progress.value
+                                if (above.progress.value >= 0.999f) alpha = 0f
+                            }
                         }
                         .drawWithContent {
                             if (style == RouteStyle.Push && s.progress.value < 1f) {

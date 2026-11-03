@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -136,6 +137,39 @@ class MotionOnDeviceTest {
         rule.mainClock.advanceTimeBy(140)
         runCatching { kit.save(rule.onNodeWithTag("space").captureToImage().asAndroidBitmap(), "motion-push-mid.png") }
         rule.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun onATabletNothingOfTheScreenBelowShowsBesideTheSidebar() {
+        // Tablet layout: a sidebar on the left, screens to its right. Open a screen (e.g. Hidden).
+        var entries by mutableStateOf(listOf<Pair<Int, Route>>())
+        rule.setContent {
+            val d = LocalDensity.current
+            Box(Modifier.fillMaxSize().testTag("space")) {
+                Box(Modifier.size(with(d) { 300.toDp() }, with(d) { 2000.toDp() }).background(Color(0xFF0000FF)))
+                Box(Modifier.fillMaxSize().padding(start = with(d) { 300.toDp() })) {
+                    AnimatedRoutes(
+                        entries = entries,
+                        styleOf = { RouteStyle.Push },
+                        background = Color.Black,
+                        base = { Box(Modifier.fillMaxSize().background(Color(0xFFFF0000))) },
+                    ) { _, _, _ -> Box(Modifier.fillMaxSize().background(Color(0xFF00FF00))) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        entries = listOf(0 to Route.Settings)
+        rule.mainClock.advanceTimeBy(1500)
+        rule.waitForIdle()
+        val b = rule.onNodeWithTag("space").captureToImage().asAndroidBitmap()
+        kit.save(b, "motion-tablet-sidebar.png")
+        // The sidebar is untouched (no library drawn over it) and the new screen fills the rest.
+        val sidebar = b.getPixel(150, b.height / 2)
+        val content = b.getPixel(b.width - 20, b.height / 2)
+        Log.i(tag, "MOTION tablet: sidebar ${Integer.toHexString(sidebar)} content ${Integer.toHexString(content)}")
+        assertEquals("sidebar stays the sidebar", 0xFF0000FF.toInt(), sidebar)
+        assertEquals("new screen fills its area", 0xFF00FF00.toInt(), content)
+        assertEquals("nothing red anywhere", null, bounds(b) { android.graphics.Color.red(it) > 150 && android.graphics.Color.green(it) < 100 && android.graphics.Color.blue(it) < 100 })
     }
 
     @Test
