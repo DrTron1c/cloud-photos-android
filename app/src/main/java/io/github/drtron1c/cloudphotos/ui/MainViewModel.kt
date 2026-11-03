@@ -157,6 +157,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var phase by mutableStateOf<Phase>(Phase.Starting)
         private set
+    /** What the launch screen says is happening (declared before init: start-up begins there). */
+    var startupStatus by mutableStateOf("Starting…")
+        private set
     var tab by mutableStateOf(
         when (settings.startTab) {
             "albums" -> Tab.Albums
@@ -269,10 +272,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- sign-in ----------------
-
-    /** What the launch screen says is happening. */
-    var startupStatus by mutableStateOf("Starting…")
-        private set
 
     private suspend fun startup() {
         startupStatus = "Starting…"
