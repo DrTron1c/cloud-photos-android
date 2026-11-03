@@ -850,7 +850,6 @@ private fun PhotoPage(
 ) {
     val context = LocalContext.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val image = asset.displayImage
     Box(Modifier.fillMaxSize()) {
         if (image == null) {
@@ -934,10 +933,7 @@ private fun PhotoPage(
                     state = textState,
                     bounds = bounds,
                     top = top,
-                    onCopy = { t ->
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(t))
-                        vm.toast("Copied")
-                    },
+                    onCopy = { t -> vm.copyText(t) },
                     onShare = { t ->
                         vm.expectingExternal = true
                         val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, t)

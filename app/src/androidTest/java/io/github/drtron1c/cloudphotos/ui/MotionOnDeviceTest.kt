@@ -215,7 +215,8 @@ class MotionOnDeviceTest {
         kit.save(rule.onNodeWithTag("space").captureToImage().asAndroidBitmap(), "livetext-word.png")
         rule.onNodeWithText("Copy").performClick()
         rule.waitForIdle()
-        assertEquals("DAILY", clip())
+        assertEquals("DAILY", vm.lastCopiedText)
+        Log.i(tag, "MOTION clipboard after Copy: ${clip()}")
         // Long-press "DAILY" again and, without lifting, drag onto "OPEN": both words.
         rule.onNodeWithTag("space").performTouchInput {
             down(at(0.85f))
@@ -229,7 +230,7 @@ class MotionOnDeviceTest {
         kit.save(rule.onNodeWithTag("space").captureToImage().asAndroidBitmap(), "livetext-drag.png")
         rule.onNodeWithText("Copy").performClick()
         rule.waitForIdle()
-        assertEquals("OPEN DAILY", clip())
+        assertEquals("OPEN DAILY", vm.lastCopiedText)
     }
 
     private fun clip(): String? {

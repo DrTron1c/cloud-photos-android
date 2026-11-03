@@ -1392,6 +1392,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun textLayoutOf(id: String): io.github.drtron1c.cloudphotos.ai.TextLayout? = textLayouts[id]
 
+    /** Text copied from a photo (Live Text) goes to the clipboard. */
+    fun copyText(text: String) {
+        val cm = getApplication<Application>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Text from photo", text))
+        lastCopiedText = text
+        toast("Copied")
+    }
+
+    /** Tests: what was last copied (reading the clipboard back is restricted on Android 10+). */
+    @androidx.annotation.VisibleForTesting
+    var lastCopiedText: String? = null
+        private set
+
     /** Tests: as if the photo's text had been read. */
     @androidx.annotation.VisibleForTesting
     fun putTextLayoutForTest(id: String, layout: io.github.drtron1c.cloudphotos.ai.TextLayout) { textLayouts[id] = layout }

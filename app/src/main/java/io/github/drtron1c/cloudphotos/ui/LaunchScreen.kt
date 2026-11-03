@@ -79,7 +79,7 @@ fun LaunchScreen(vm: MainViewModel, phase: Phase?) {
         is Phase.Waiting -> phase.message
         else -> vm.startupStatus
     }
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .drawBehind {
@@ -109,10 +109,11 @@ fun LaunchScreen(vm: MainViewModel, phase: Phase?) {
                     scaleY = k
                 },
         )
+        // The words sit just below the cloud (whose bottom is ~70 dp below the middle).
         Column(
             Modifier
-                .align(Alignment.Center)
-                .padding(top = 250.dp)
+                .align(Alignment.TopCenter)
+                .padding(top = maxHeight / 2 + 96.dp)
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 28.dp)
