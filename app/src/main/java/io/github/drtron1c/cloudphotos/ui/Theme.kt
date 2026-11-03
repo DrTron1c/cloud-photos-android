@@ -86,6 +86,9 @@ fun CloudPhotosTheme(themeMode: String = "system", accentIndex: Int = 0, content
         )
     }
     CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme) {
+            // Every tappable thing springs and highlights when pressed (instead of Android's ripple).
+            CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides PressIndication, content = content)
+        }
     }
 }

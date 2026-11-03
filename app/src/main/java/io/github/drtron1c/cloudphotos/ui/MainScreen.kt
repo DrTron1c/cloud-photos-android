@@ -1,5 +1,6 @@
 package io.github.drtron1c.cloudphotos.ui
 
+import androidx.compose.ui.draw.shadow
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -80,6 +81,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 
 @Composable
 fun AppRoot(vm: MainViewModel) {
@@ -156,7 +159,13 @@ fun MainScreen(vm: MainViewModel) {
     }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(vm.uploadRequest) { if (vm.uploadRequest > 0 && vm.canUpload) pickToUpload() }
-    BackHandler(enabled = vm.stack.isNotEmpty()) { vm.back() }
+    // Back: the system back swipe drags the screen you're on (it follows your finger, like iPhone).
+    val backDrag = remember { BackDrag() }
+    BackGesture(enabled = vm.stack.isNotEmpty(), drag = backDrag, target = { vm.stack.lastIndex to vm.stack.last() }) { vm.back() }
+    LaunchedEffect(vm.stack.size) {
+        backDrag.amount.snapTo(0f)
+        backDrag.target = null
+    }
     BackHandler(enabled = vm.stack.isEmpty() && vm.tab != Tab.Library) { vm.selectTab(Tab.Library) }
 
     BoxWithConstraints(Modifier.fillMaxSize().dropToUpload(vm)) {
@@ -182,16 +191,20 @@ fun MainScreen(vm: MainViewModel) {
                             entries = (0 until inContent).map { it to vm.stack[it] },
                             styleOf = { RouteStyle.Push },
                             background = p.background,
+                            back = backDrag,
                             base = {
                                 GlassHost(Modifier.fillMaxSize(), content = {
                                     // Switching tabs cross-fades.
                                     Crossfade(targetState = vm.tab, animationSpec = tween(220, easing = Motion.IosEase), label = "tab") { tab ->
+                                        val shownAt = remember(tab) { ScreenEntrance(System.nanoTime()) }
                                         saveable.SaveableStateProvider(tab.name + vm.zone + vm.settings.newestOnTop) {
+                                          CompositionLocalProvider(LocalScreenStart provides shownAt) {
                                             when (tab) {
                                                 Tab.Library -> LibraryTab(vm, onUploadClick = pickToUpload)
                                                 Tab.Albums -> AlbumsTab(vm)
                                                 Tab.Search -> SearchTab(vm)
                                             }
+                                          }
                                         }
                                     }
                                 }) {
@@ -213,6 +226,7 @@ fun MainScreen(vm: MainViewModel) {
                                 entries = listOf(firstFull to vm.stack[firstFull]),
                                 styleOf = { RouteStyle.Zoom },
                                 background = p.background,
+                                back = backDrag,
                             ) { i, route, leaving ->
                                 RouteView(vm, i, route, covered = leaving || i != vm.stack.lastIndex, inSplit = true, leaving = leaving)
                             }
@@ -225,6 +239,7 @@ fun MainScreen(vm: MainViewModel) {
                     entries = (overlayFrom until vm.stack.size).map { it to vm.stack[it] },
                     styleOf = { if (it is Route.Viewer) RouteStyle.Custom else RouteStyle.Zoom },
                     background = p.background,
+                    back = backDrag,
                 ) { i, route, leaving ->
                     RouteView(vm, i, route, covered = leaving || i != vm.stack.lastIndex, leaving = leaving)
                 }
@@ -273,10 +288,22 @@ fun MainScreen(vm: MainViewModel) {
                 }
             }
 
+            // Messages: a dark capsule that grows in and fades away (iOS-style), instead of a Material bar.
             SnackbarHost(
                 snackbar,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + TAB_BAR_HEIGHT.dp + 20.dp),
-            )
+            ) { data ->
+                Box(
+                    Modifier
+                        .padding(horizontal = 24.dp)
+                        .shadow(12.dp, RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xF0222224))
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                ) {
+                    Text(data.visuals.message, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
 
             if (vm.dropHover) {
                 Box(
@@ -434,35 +461,74 @@ private fun AlbumGrid(vm: MainViewModel, list: MediaList, level: Int, covered: B
 @Composable
 private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
     val labels = vm.settings.tabLabels
+    val p = LocalPalette.current
+    val glass = LocalGlassEnabled.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val tabs = listOf(Tab.Library to Icons.Filled.PhotoLibrary, Tab.Albums to Icons.Filled.Collections, Tab.Search to Icons.Filled.Search)
+    val index = tabs.indexOfFirst { it.first == vm.tab }.coerceAtLeast(0)
+    // The selection capsule glides to the tab you pick, with a little overshoot.
+    val slot by androidx.compose.animation.core.animateFloatAsState(
+        index.toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 420f), label = "tab",
+    )
     Box(modifier.fillMaxWidth()) {
         GlassBar(navBottom) {
             Row(
-                Modifier.fillMaxWidth().height(TAB_BAR_HEIGHT.dp).padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                Modifier
+                    .fillMaxWidth()
+                    .height(TAB_BAR_HEIGHT.dp)
+                    .padding(horizontal = 6.dp)
+                    .drawBehind {
+                        if (!glass) return@drawBehind
+                        val w = size.width / tabs.size
+                        val cw = minOf(w - 8.dp.toPx(), 92.dp.toPx())
+                        val ch = size.height - 12.dp.toPx()
+                        val cx = w * (slot + 0.5f)
+                        drawRoundRect(
+                            p.accent.copy(alpha = 0.14f),
+                            topLeft = androidx.compose.ui.geometry.Offset(cx - cw / 2, (size.height - ch) / 2),
+                            size = androidx.compose.ui.geometry.Size(cw, ch),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(ch / 2),
+                        )
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TabItem(Icons.Filled.PhotoLibrary, "Library", labels, vm.tab == Tab.Library) { vm.selectTab(Tab.Library) }
-                TabItem(Icons.Filled.Collections, "Albums", labels, vm.tab == Tab.Albums) { vm.selectTab(Tab.Albums) }
-                TabItem(Icons.Filled.Search, "Search", labels, vm.tab == Tab.Search) { vm.selectTab(Tab.Search) }
+                for ((tab, icon) in tabs) {
+                    TabItem(icon, tab.name, labels, vm.tab == tab, Modifier.weight(1f)) {
+                        if (vm.tab != tab && vm.settings.haptics) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        vm.selectTab(tab)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TabItem(icon: ImageVector, label: String, showLabel: Boolean, selected: Boolean, onClick: () -> Unit) {
+private fun TabItem(icon: ImageVector, label: String, showLabel: Boolean, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val tint = if (selected) p.accent else p.secondaryLabel
-    val glass = LocalGlassEnabled.current
+    val tint by androidx.compose.animation.animateColorAsState(if (selected) p.accent else p.secondaryLabel, tween(220), label = "tint")
+    // The icon gives a little hop when its tab is chosen.
+    val hop = remember { androidx.compose.animation.core.Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(selected) {
+        if (first) { first = false; return@LaunchedEffect }
+        if (selected) {
+            hop.animateTo(1.18f, tween(110, easing = Motion.IosEase))
+            hop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.42f, stiffness = 520f))
+        }
+    }
     Column(
-        Modifier
+        modifier
+            .pressScale(0.9f)
             .clip(RoundedCornerShape(50))
-            .background(if (glass && selected) p.accent.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 4.dp),
+            .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(if (showLabel) 26.dp else 30.dp))
+        Icon(
+            icon, label, tint = tint,
+            modifier = Modifier.size(if (showLabel) 26.dp else 30.dp).graphicsLayer { scaleX = hop.value; scaleY = hop.value },
+        )
         if (showLabel) Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }

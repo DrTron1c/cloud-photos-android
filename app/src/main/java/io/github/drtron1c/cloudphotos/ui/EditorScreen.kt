@@ -35,11 +35,9 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -259,7 +257,6 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
                                 fontSize = 13.sp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) Color(0xFFFFCC00) else Color(0xFF2C2C2E))
                                     .clickable {
                                         aspect = ratio
                                         val pv = preview
@@ -268,6 +265,7 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
                                             crop = centeredCrop(pv.width.toFloat(), pv.height.toFloat(), r)
                                         }
                                     }
+                                    .background(if (selected) Color(0xFFFFCC00) else Color(0xFF2C2C2E))
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }

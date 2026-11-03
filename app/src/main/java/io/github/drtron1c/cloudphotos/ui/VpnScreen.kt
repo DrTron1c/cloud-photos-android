@@ -35,15 +35,12 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -410,7 +407,7 @@ private fun Divider() {
 private fun Segment(label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(
-        modifier.clip(RoundedCornerShape(9.dp)).background(if (on) p.accent else p.placeholder).clickable(onClick = onClick).padding(vertical = 9.dp),
+        modifier.clip(RoundedCornerShape(9.dp)).clickable(onClick = onClick).background(if (on) p.accent else p.placeholder).padding(vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) { Text(label, color = if (on) Color.White else p.label, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) }
 }

@@ -75,13 +75,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -152,6 +150,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 
 /** How far photos and videos zoom (× the fitted size). Full-resolution detail is loaded as you go in. */
 const val MAX_ZOOM = 16f
@@ -456,7 +457,7 @@ fun ViewerScreen(
         // Top bar
         AnimatedVisibility(
             visible = showChrome && !dragging,
-            enter = fadeIn(), exit = fadeOut(),
+            enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { -it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             GlassSurface(
@@ -553,8 +554,9 @@ fun ViewerScreen(
                     Row(Modifier.padding(start = 14.dp, bottom = 8.dp)) {
                         Row(
                             Modifier
-                                .background(p.card, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable { liveTrigger++ }
+                                .background(p.card)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -578,7 +580,7 @@ fun ViewerScreen(
         // Bottom toolbar
         AnimatedVisibility(
             visible = showChrome && !dragging,
-            enter = fadeIn(), exit = fadeOut(),
+            enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             GlassBar(navBottom) {
@@ -610,7 +612,7 @@ fun ViewerScreen(
                             val a = current ?: return@IconButton
                             vm.toggleLike(sharedAlbum, a, comments.orEmpty()) { vm.loadComments(sharedAlbum, a) { comments = it } }
                         }, enabled = enabled && comments != null) {
-                            if (liked) Icon(Icons.Filled.Favorite, "Unlike", tint = p.accent) else Icon(Icons.Outlined.FavoriteBorder, "Like", tint = p.accent)
+                            HeartIcon(on = liked, key = current?.id, tint = p.accent, onLabel = "Unlike", offLabel = "Like")
                         }
                         val n = comments?.count { !it.isLike } ?: 0
                         TextButton(onClick = { commentsOpen = true }, enabled = enabled) {
@@ -634,8 +636,7 @@ fun ViewerScreen(
                         }
                         if (editable) {
                             IconButton(onClick = { current?.let { vm.toggleFavorite(it) } }, enabled = enabled) {
-                                if (current?.isFavorite == true) Icon(Icons.Filled.Favorite, "Unfavourite", tint = p.accent)
-                                else Icon(Icons.Outlined.FavoriteBorder, "Favourite", tint = p.accent)
+                                HeartIcon(on = current?.isFavorite == true, key = current?.id, tint = p.accent)
                             }
                         }
                         IconButton(onClick = { showInfo = true }, enabled = enabled) {
@@ -1211,7 +1212,12 @@ private fun VideoControls(
                 color = Color.White, strokeWidth = 3.dp,
             )
         }
-        AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { it / 3 },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { it / 3 },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             Column(
                 Modifier
                     .padding(horizontal = 14.dp)

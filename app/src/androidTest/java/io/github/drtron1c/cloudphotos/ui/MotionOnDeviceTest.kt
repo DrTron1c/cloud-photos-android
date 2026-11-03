@@ -6,7 +6,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,7 +51,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import kotlin.math.abs
 
-/** Screen pushes, photos closing into their thumbnail, Live Text selection, and the launch screen. */
+/** Screen pushes, back swipes, presses, photos closing into their thumbnail, Live Text selection, and the launch screen. */
 @RunWith(AndroidJUnit4::class)
 class MotionOnDeviceTest {
     @get:Rule
@@ -137,6 +140,98 @@ class MotionOnDeviceTest {
         rule.mainClock.advanceTimeBy(140)
         runCatching { kit.save(rule.onNodeWithTag("space").captureToImage().asAndroidBitmap(), "motion-push-mid.png") }
         rule.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun pressingSomethingShrinksItAndLettingGoSpringsItBack() {
+        rule.setContent {
+            val d = LocalDensity.current
+            CloudPhotosTheme(themeMode = "light") {
+                Box(Modifier.fillMaxSize().background(Color.White).testTag("space"), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(with(d) { 300.toDp() }).testTag("button").clickable {}.background(Color(0xFF0000FF)))
+                }
+            }
+        }
+        rule.waitForIdle()
+        fun blue(): Rect? = bounds(rule.onNodeWithTag("space").captureToImage().asAndroidBitmap()) {
+            android.graphics.Color.blue(it) > 150 && android.graphics.Color.red(it) < 120
+        }
+        val before = blue()!!
+        rule.onNodeWithTag("button").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        val pressed = blue()!!
+        kit.save(rule.onNodeWithTag("space").captureToImage().asAndroidBitmap(), "motion-press-held.png")
+        rule.onNodeWithTag("button").performTouchInput { up() }
+        var after = before
+        val until = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < until) {
+            Thread.sleep(150)
+            rule.mainClock.advanceTimeBy(600)
+            rule.waitForIdle()
+            after = blue()!!
+            if (abs(after.width - before.width) <= 1f) break
+        }
+        Log.i(tag, "MOTION press: before=${before.width} held=${pressed.width} after=${after.width}")
+        assertTrue("shrinks while held (${pressed.width} vs ${before.width})", pressed.width < before.width * 0.985f && pressed.width > before.width * 0.9f)
+        assertTrue("stays centred", abs(pressed.center.x - before.center.x) < 2f && abs(pressed.center.y - before.center.y) < 2f)
+        assertEquals("springs back to full size", before.width, after.width, 1f)
+    }
+
+    @Test
+    fun aBackSwipeDragsTheScreenThenFinishesOrSpringsBack() {
+        var entries by mutableStateOf(listOf<Pair<Int, Route>>(0 to Route.Settings))
+        val drag = BackDrag()
+        rule.setContent {
+            LaunchedEffect(entries.size) { drag.amount.snapTo(0f); drag.target = null }
+            Box(Modifier.fillMaxSize().testTag("space")) {
+                BackGesture(enabled = entries.isNotEmpty(), drag = drag, target = { entries.lastOrNull() }) { entries = emptyList() }
+                AnimatedRoutes(
+                    entries = entries,
+                    styleOf = { RouteStyle.Push },
+                    background = Color.Black,
+                    base = { Box(Modifier.fillMaxSize().background(Color(0xFFFF0000)).testTag("below")) },
+                    back = drag,
+                ) { _, _, _ -> Box(Modifier.fillMaxSize().background(Color(0xFF00FF00)).testTag("pushed")) }
+            }
+        }
+        rule.waitForIdle()
+        val width = rule.onNodeWithTag("space").fetchSemanticsNode().boundsInRoot.width
+        assertEquals("starts fully in", 0f, left("pushed")!!, 1f)
+        val back = rule.activity.onBackPressedDispatcher
+        fun send(block: () -> Unit) { rule.runOnUiThread(block); Thread.sleep(120); rule.waitForIdle() }
+        // Swipe half-way: the screen follows the finger and the one below comes back into view.
+        send { back.dispatchOnBackStarted(BackEventCompat(0f, 600f, 0f, BackEventCompat.EDGE_LEFT)) }
+        send { back.dispatchOnBackProgressed(BackEventCompat(300f, 600f, 0.5f, BackEventCompat.EDGE_LEFT)) }
+        val mid = left("pushed")!!
+        val belowMid = left("below")!!
+        Log.i(tag, "MOTION back swipe at 50%: screen at x=$mid, below at x=$belowMid, width $width")
+        assertTrue("screen follows the swipe ($mid of $width)", mid > width * 0.3f && mid < width * 0.6f)
+        assertTrue("screen below is coming back ($belowMid)", belowMid < -width * 0.05f && belowMid > -width * 0.25f)
+        runCatching { kit.save(rule.onNodeWithTag("space").captureToImage().asAndroidBitmap(), "motion-back-swipe.png") }
+        // Change your mind: it springs back.
+        send { back.dispatchOnBackCancelled() }
+        rule.mainClock.advanceTimeBy(1500)
+        rule.waitForIdle()
+        assertEquals("springs back in", 0f, left("pushed")!!, 1f)
+        assertEquals("still open", 1, entries.size)
+        // Swipe again and let go: it carries on from where your finger left it, never jumping back first.
+        send { back.dispatchOnBackStarted(BackEventCompat(0f, 600f, 0f, BackEventCompat.EDGE_LEFT)) }
+        send { back.dispatchOnBackProgressed(BackEventCompat(360f, 600f, 0.6f, BackEventCompat.EDGE_LEFT)) }
+        val held = left("pushed")!!
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { back.onBackPressed() }
+        Thread.sleep(150)
+        val xs = ArrayList<Float?>()
+        repeat(30) { rule.mainClock.advanceTimeByFrame(); xs += left("pushed") }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        Log.i(tag, "MOTION back release from x=$held: $xs")
+        assertTrue("never jumps back in (${xs.filterNotNull().minOrNull()} vs $held)", xs.filterNotNull().all { it >= held - 2f })
+        assertEquals("gone", null, left("pushed"))
+        assertEquals("back", 0, entries.size)
+        assertEquals("screen below back in place", 0f, left("below")!!, 1f)
     }
 
     @Test

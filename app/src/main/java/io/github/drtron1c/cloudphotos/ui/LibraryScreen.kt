@@ -34,7 +34,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -213,11 +212,10 @@ private fun PeriodCard(vm: MainViewModel, library: MediaList, period: Period, by
         Modifier
             .fillMaxWidth()
             .aspectRatio(if (byYear) 1.25f else 1.5f)
-            .pressScale(0.97f)
             .shadow(3.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
-            .background(p.placeholder)
             .clickable(onClick = onClick)
+            .background(p.placeholder)
     ) {
         val req = cover?.let { asset ->
             val v = asset.medium ?: asset.thumbnail

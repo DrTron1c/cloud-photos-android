@@ -64,7 +64,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -279,7 +278,7 @@ private fun OfflineAlbums(vm: MainViewModel, top: Dp, bottom: Dp, tile: Dp) {
 private fun CollectionButton(icon: ImageVector, title: String, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        modifier.pressScale().clip(RoundedCornerShape(14.dp)).background(p.placeholder).clickable(onClick = onClick).padding(vertical = 12.dp),
+        modifier.staggerIn().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).background(p.placeholder).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, tint = p.accent, modifier = Modifier.size(26.dp))
@@ -291,7 +290,7 @@ private fun CollectionButton(icon: ImageVector, title: String, modifier: Modifie
 @Composable
 private fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
     val p = LocalPalette.current
-    Column {
+    Column(Modifier.staggerIn()) {
         Spacer(Modifier.height(18.dp))
         HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = p.separator, thickness = 0.5.dp)
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -309,7 +308,7 @@ fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, onClick: () -> Unit)
     val coverIndex = if (count <= 0) -1 else if (vm.settings.newestOnTop) 0 else count - 1
     val cover = if (coverIndex >= 0) list[coverIndex] else null
     LaunchedEffect(count, cover == null) { if (coverIndex >= 0) list.ensure(coverIndex) }
-    Column(Modifier.width(size).pressScale().clickable(onClick = onClick)) {
+    Column(Modifier.staggerIn().width(size).clickable(onClick = onClick)) {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(p.placeholder),
             contentAlignment = Alignment.Center,
@@ -343,7 +342,7 @@ fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, onClick: () -> Unit)
 @Composable
 private fun NewAlbumTile(size: Dp, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.width(size).pressScale().clickable(onClick = onClick)) {
+    Column(Modifier.staggerIn().width(size).clickable(onClick = onClick)) {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(8.dp)).border(1.dp, p.separator, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
@@ -360,7 +359,7 @@ private fun NewAlbumTile(size: Dp, onClick: () -> Unit) {
 private fun AlbumRow(vm: MainViewModel, spec: AlbumSpec, count: Int, locked: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
+        Modifier.staggerIn().fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(iconFor(spec), null, tint = p.accent, modifier = Modifier.size(26.dp))
@@ -384,7 +383,7 @@ private fun VirtualRow(vm: MainViewModel, title: String, icon: String, build: ()
     val ready = vm.indexMatchesLibrary
     val count = remember(ready, vm.index.entries, vm.recentlyViewed) { if (ready) build()?.count ?: -1 else -1 }
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.staggerIn().fillMaxWidth()
             .clickable {
                 val l = build()
                 if (l != null) vm.openList(l) else vm.toast("Still organising your library… ${(vm.index.progress * 100).toInt()}%")

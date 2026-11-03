@@ -99,7 +99,7 @@ fun Pill(
         GlassSurface(modifier.pressScale(0.92f), cornerRadius = null, dark = if (onDark) true else null) {
             Row(
                 Modifier
-                    .clickable(onClick = onClick)
+                    .clickable(interactionSource = null, indication = null, onClick = onClick)
                     .padding(if (text != null) PaddingValues(horizontal = 15.dp, vertical = 8.dp) else PaddingValues(8.dp)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -115,7 +115,7 @@ fun Pill(
             .pressScale(0.92f)
             .clip(CircleShape)
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = null, indication = null, onClick = onClick)
             .padding(if (text != null) PaddingValues(horizontal = 14.dp, vertical = 7.dp) else PaddingValues(7.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {

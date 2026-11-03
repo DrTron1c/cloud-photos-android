@@ -2,6 +2,7 @@ package io.github.drtron1c.cloudphotos.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -64,9 +65,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -713,8 +712,8 @@ private fun GridCell(
             .aspectRatio(1f)
             .thumbBounds(heroKey)
             .graphicsLayer { alpha = if (heroKey != null && HeroState.hidden == heroKey) 0f else 1f }
-            .background(if (s.aspectGrid) p.background else p.placeholder)
             .clickable(onClick = onClick)
+            .background(if (s.aspectGrid) p.background else p.placeholder)
     ) {
         if (asset != null) {
             val req = thumbRequest(vm, asset)
@@ -753,21 +752,23 @@ private fun GridCell(
                 Box(Modifier.fillMaxSize().border(3.dp, p.accent))
             }
             if (selecting) {
-                if (isSelected) {
-                    Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.25f)))
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).padding(5.dp).size(22.dp)
-                            .background(Color.White, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                // Selecting: the photo lightens and the tick springs in, like iPhone.
+                val lit by androidx.compose.animation.core.animateFloatAsState(if (isSelected) 1f else 0f, tween(160), label = "lit")
+                if (lit > 0f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.25f * lit)))
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(5.dp).size(22.dp)
+                        .border(1.5.dp, Color.White, CircleShape)
+                        .background(Color.Black.copy(alpha = 0.15f), CircleShape)
+                )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isSelected,
+                    enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 700f), initialScale = 0.3f) + androidx.compose.animation.fadeIn(tween(90)),
+                    exit = androidx.compose.animation.scaleOut(tween(120), targetScale = 0.5f) + androidx.compose.animation.fadeOut(tween(120)),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
+                ) {
+                    Box(Modifier.size(22.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.CheckCircle, "Selected", tint = p.accent, modifier = Modifier.size(22.dp))
                     }
-                } else {
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).padding(5.dp).size(22.dp)
-                            .border(1.5.dp, Color.White, CircleShape)
-                            .background(Color.Black.copy(alpha = 0.15f), CircleShape)
-                    )
                 }
             }
         }

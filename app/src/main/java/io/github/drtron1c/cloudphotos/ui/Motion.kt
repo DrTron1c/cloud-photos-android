@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlin.math.max
 
 /** The app's motion: iOS-like curves and timings, shared so everything moves the same way. */
@@ -120,16 +121,46 @@ fun Modifier.enterUp(delayMs: Int = 0, distance: androidx.compose.ui.unit.Dp = 2
     }
 }
 
-/** Same as [pressScale] for things that already have an interaction source. */
-fun Modifier.pressScale(source: MutableInteractionSource, scale: Float = 0.96f): Modifier = composed {
-    val pressed by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) scale else 1f, Motion.Press, label = "press")
-    graphicsLayer { scaleX = s; scaleY = s }
+/** Same as [pressScale] for things that already have an interaction source (quick taps still show). */
+fun Modifier.pressScale(source: androidx.compose.foundation.interaction.InteractionSource, scale: Float = 0.96f): Modifier = composed {
+    val a = remember { Animatable(1f) }
+    LaunchedEffect(source) {
+        var since = 0L
+        source.interactions.collect { i ->
+            when (i) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                    since = System.currentTimeMillis()
+                    launch { a.animateTo(scale, spring(dampingRatio = 0.8f, stiffness = 900f)) }
+                }
+                is androidx.compose.foundation.interaction.PressInteraction.Release,
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> launch {
+                    val held = System.currentTimeMillis() - since
+                    if (held < 90) kotlinx.coroutines.delay(90 - held)
+                    a.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 400f))
+                }
+            }
+        }
+    }
+    graphicsLayer { scaleX = a.value; scaleY = a.value }
 }
 
 private class Shown(val i: Int, val route: Route, start: Float) {
     val progress = Animatable(start)
     var leaving = false
+    /** Where its exit starts (part-way if a back swipe had already pulled it). */
+    var leaveFrom = 1f
+    /** When it appeared (for its contents' staggered entrance). */
+    val createdAt = System.nanoTime()
+}
+
+/**
+ * The system back swipe (Android's predictive back) as it happens: which screen it's pulling and
+ * how far (0..1). The screen follows your finger — a pushed screen slides right, a photo shrinks
+ * towards its thumbnail — then finishes leaving, or springs back if you change your mind.
+ */
+class BackDrag {
+    var target by androidx.compose.runtime.mutableStateOf<Pair<Int, Route>?>(null)
+    val amount = Animatable(0f)
 }
 
 /**
@@ -144,11 +175,19 @@ fun AnimatedRoutes(
     background: Color,
     /** What's under the first screen (e.g. the tabs): it drifts and dims like a screen would. */
     base: (@Composable () -> Unit)? = null,
+    back: BackDrag? = null,
     render: @Composable (i: Int, route: Route, leaving: Boolean) -> Unit,
 ) {
     val memo = remember { object { var prev: List<Pair<Int, Route>>? = null; val shown = LinkedHashMap<Pair<Int, Route>, Shown>() } }
     var tick by remember { mutableIntStateOf(0) }
     @Suppress("UNUSED_EXPRESSION") tick
+    /** How far in a screen is, counting a back swipe that's pulling it. */
+    fun shown(s: Shown): Float = when {
+        // Leaving: from wherever a back swipe let go of it (never jumping back in first).
+        s.leaving -> minOf(s.progress.value, s.leaveFrom)
+        back != null && back.target == (s.i to s.route) -> s.progress.value * (1f - back.amount.value)
+        else -> s.progress.value
+    }
     if (memo.prev != entries) {
         val prev = memo.prev
         val first = prev == null
@@ -158,7 +197,10 @@ fun AnimatedRoutes(
             if (k in now) { s.leaving = false; continue }
             if (s.leaving) continue
             // Only the screen you were on plays its exit; anything else under it just goes.
-            if (k == prevTop && prev != null && entries.size < prev.size) s.leaving = true else memo.shown.remove(k)
+            if (k == prevTop && prev != null && entries.size < prev.size) {
+                s.leaveFrom = shown(s)
+                s.leaving = true
+            } else memo.shown.remove(k)
         }
         for (k in entries) memo.shown.getOrPut(k) { Shown(k.first, k.second, if (first) 1f else 0f) }
         memo.prev = entries
@@ -173,14 +215,15 @@ fun AnimatedRoutes(
                     .fillMaxSize()
                     .graphicsLayer {
                         if (first != null) {
-                            translationX = -0.28f * size.width * first.progress.value
+                            val q = shown(first)
+                            translationX = -0.28f * size.width * q
                             // Fully covered: not drawn at all, so nothing of it can show (e.g. behind Hidden).
-                            alpha = if (first.progress.value >= 0.999f) 0f else 1f
+                            alpha = if (q >= 0.999f) 0f else 1f
                         }
                     }
                     .drawWithContent {
                         drawContent()
-                        if (first != null) drawRect(Color.Black.copy(alpha = 0.12f * first.progress.value))
+                        if (first != null) drawRect(Color.Black.copy(alpha = 0.12f * shown(first)))
                     },
             ) { base() }
         }
@@ -191,6 +234,7 @@ fun AnimatedRoutes(
             key(s.i, s.route) {
                 LaunchedEffect(s.leaving) {
                     if (s.leaving) {
+                        s.progress.snapTo(s.leaveFrom)
                         s.progress.animateTo(0f, if (style == RouteStyle.Custom) Motion.Hero else Motion.Pop)
                         memo.shown.remove(s.i to s.route)
                         tick++
@@ -198,12 +242,13 @@ fun AnimatedRoutes(
                         s.progress.animateTo(1f, when (style) { RouteStyle.Push -> Motion.Push; RouteStyle.Zoom -> Motion.Fade; RouteStyle.Custom -> Motion.Hero })
                     }
                 }
-                val motion = remember(s) { RouteMotion(s.progress.asState(), false) }
+                val motion = remember(s) { RouteMotion(androidx.compose.runtime.derivedStateOf { shown(s) }, false) }
+                val leavingMotion = remember(s) { RouteMotion(androidx.compose.runtime.derivedStateOf { shown(s) }, true) }
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val p = s.progress.value
+                            val p = shown(s)
                             when (style) {
                                 RouteStyle.Push -> translationX = (1f - p) * size.width
                                 RouteStyle.Zoom -> { alpha = p; val k = 0.94f + 0.06f * p; scaleX = k; scaleY = k }
@@ -212,32 +257,60 @@ fun AnimatedRoutes(
                             // The screen under a push drifts left (parallax), like iOS — and once it's
                             // fully covered it isn't drawn at all.
                             if (aboveIsPush) {
-                                translationX += -0.28f * size.width * above!!.progress.value
-                                if (above.progress.value >= 0.999f) alpha = 0f
+                                val q = shown(above!!)
+                                translationX += -0.28f * size.width * q
+                                if (q >= 0.999f) alpha = 0f
                             }
                         }
                         .drawWithContent {
-                            if (style == RouteStyle.Push && s.progress.value < 1f) {
+                            val p = shown(s)
+                            if (style == RouteStyle.Push && p < 1f) {
                                 // Soft shadow along the incoming screen's left edge.
                                 val w = 18.dp.toPx()
                                 drawRect(
-                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.18f * s.progress.value)), startX = -w, endX = 0f),
+                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.18f * p)), startX = -w, endX = 0f),
                                     topLeft = Offset(-w, 0f), size = Size(w, size.height),
                                 )
                             }
                             drawContent()
-                            if (aboveIsPush) drawRect(Color.Black.copy(alpha = 0.12f * above!!.progress.value))
+                            if (aboveIsPush) drawRect(Color.Black.copy(alpha = 0.12f * shown(above!!)))
                         },
                 ) {
                     // Pushed screens are opaque, so nothing under them shows through as they slide.
                     if (style == RouteStyle.Push) Box(Modifier.fillMaxSize().drawWithContent { drawRect(background) })
-                    CompositionLocalProvider(LocalRouteMotion provides if (s.leaving) RouteMotion(s.progress.asState(), true) else motion) {
+                    CompositionLocalProvider(
+                        LocalRouteMotion provides if (s.leaving) leavingMotion else motion,
+                        LocalScreenStart provides remember(s.i, s.route) { ScreenEntrance(s.createdAt) },
+                    ) {
                         render(s.i, s.route, s.leaving)
                     }
                     // No taps on a screen that's on its way out.
                     if (s.leaving) Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(pass = PointerEventPass.Initial).consume() } })
                 }
             }
+        }
+    }
+}
+
+/**
+ * Hooks the system back gesture to [drag]: while you swipe, [drag] follows; letting go calls
+ * [onBack] (the screen then finishes leaving from where your finger left it); cancelling springs
+ * it back. A plain back press just goes back.
+ */
+@Composable
+fun BackGesture(enabled: Boolean, drag: BackDrag, target: () -> Pair<Int, Route>?, onBack: () -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.activity.compose.PredictiveBackHandler(enabled = enabled) { events ->
+        drag.target = target()
+        try {
+            events.collect { e -> drag.amount.snapTo((e.progress * 0.9f).coerceIn(0f, 0.95f)) }
+            onBack()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            scope.launch {
+                drag.amount.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                drag.target = null
+            }
+            throw e
         }
     }
 }

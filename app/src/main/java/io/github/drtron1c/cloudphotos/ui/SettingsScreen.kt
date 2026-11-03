@@ -35,13 +35,11 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -173,9 +171,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
+                                    .clickable { s.accent = i }
                                     .background(c)
-                                    .border(if (s.accent == i) 3.dp else 0.dp, if (s.accent == i) p.label else Color.Transparent, CircleShape)
-                                    .clickable { s.accent = i },
+                                    .border(if (s.accent == i) 3.dp else 0.dp, if (s.accent == i) p.label else Color.Transparent, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (s.accent == i) Icon(Icons.Filled.Check, name, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -685,20 +683,23 @@ fun ChoiceDialog(
 @Composable
 private fun Group(title: String?, content: @Composable () -> Unit) {
     val p = LocalPalette.current
-    Spacer(Modifier.height(22.dp))
-    if (title != null) {
-        Text(
-            title.uppercase(), color = p.secondaryLabel, fontSize = 13.sp,
-            modifier = Modifier.padding(start = 32.dp, bottom = 6.dp),
-        )
+    // Each group arrives a beat after the one above it.
+    Column(Modifier.fillMaxWidth().staggerIn()) {
+        Spacer(Modifier.height(22.dp))
+        if (title != null) {
+            Text(
+                title.uppercase(), color = p.secondaryLabel, fontSize = 13.sp,
+                modifier = Modifier.padding(start = 32.dp, bottom = 6.dp),
+            )
+        }
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.card)
+        ) { content() }
     }
-    Column(
-        Modifier
-            .padding(horizontal = 16.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(p.card)
-    ) { content() }
 }
 
 @Composable

@@ -38,16 +38,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -275,9 +272,8 @@ fun IdentityScreen(vm: MainViewModel, onBack: () -> Unit) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             AppSettings.ACCENTS.forEachIndexed { i, (label, argb) ->
                                 Box(
-                                    Modifier.size(34.dp).clip(CircleShape).background(Color(argb))
-                                        .border(if (colour == i) 3.dp else 0.dp, if (colour == i) p.label else Color.Transparent, CircleShape)
-                                        .clickable { colour = i },
+                                    Modifier.size(34.dp).clip(CircleShape).clickable { colour = i }.background(Color(argb))
+                                        .border(if (colour == i) 3.dp else 0.dp, if (colour == i) p.label else Color.Transparent, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) { if (colour == i) Icon(Icons.Filled.Check, label, tint = Color.White, modifier = Modifier.size(18.dp)) }
                             }
@@ -417,8 +413,8 @@ fun IdentityScreen(vm: MainViewModel, onBack: () -> Unit) {
                         fontSize = 14.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (on) p.accent else p.card)
                             .clickable { vm.setLauncherName(alias) }
+                            .background(if (on) p.accent else p.card)
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }

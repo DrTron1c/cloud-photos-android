@@ -1,5 +1,6 @@
 package io.github.drtron1c.cloudphotos.ui
 
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -143,19 +144,22 @@ private fun SideHeading(title: String) {
 @Composable
 private fun SideItem(icon: ImageVector, title: String, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
+    val bg by androidx.compose.animation.animateColorAsState(if (selected) p.accent else p.accent.copy(alpha = 0f), androidx.compose.animation.core.tween(220), label = "side")
+    val fg by androidx.compose.animation.animateColorAsState(if (selected) Color.White else p.label, androidx.compose.animation.core.tween(220), label = "sideText")
+    val ic by androidx.compose.animation.animateColorAsState(if (selected) Color.White else p.accent, androidx.compose.animation.core.tween(220), label = "sideIcon")
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) p.accent else Color.Transparent)
             .clickable(onClick = onClick)
+            .background(bg)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = if (selected) Color.White else p.accent, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = ic, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
         Text(
-            title, color = if (selected) Color.White else p.label, fontSize = 16.sp,
+            title, color = fg, fontSize = 16.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

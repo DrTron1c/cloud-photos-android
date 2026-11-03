@@ -46,14 +46,12 @@ import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.PhotoFilter
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -210,8 +208,8 @@ fun MemoriesScreen(vm: MainViewModel, onBack: () -> Unit) {
 fun MemoryCard(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp? = null) {
     Box(
         modifier
+            .staggerIn()
             .then(if (height != null) Modifier.height(height) else Modifier.aspectRatio(1.5f))
-            .pressScale()
             .clip(RoundedCornerShape(18.dp))
             .combinedClickable(
                 onClick = { vm.playMemory(m) },
@@ -298,7 +296,7 @@ fun PeopleScreen(vm: MainViewModel, onBack: () -> Unit) {
                 items(vm.people, key = { it.person.id }) { pp ->
                     val on = picked[pp.person.id] == true
                     Column(
-                        Modifier.clickable {
+                        Modifier.staggerIn().clickable {
                             if (merging) picked[pp.person.id] = !on else vm.open(Route.Person(pp.person.id))
                         },
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -332,7 +330,7 @@ fun PeopleScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
             for ((kind, ids) in vm.pets) {
                 item(key = "pet-$kind") {
-                    Column(Modifier.clickable { vm.petList(kind)?.let { vm.openList(it) } }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.staggerIn().clickable { vm.petList(kind)?.let { vm.openList(it) } }, horizontalAlignment = Alignment.CenterHorizontally) {
                         PhotoById(vm, ids.lastOrNull(), Modifier.size(104.dp).clip(CircleShape))
                         Spacer(Modifier.height(6.dp))
                         Text(if (kind == "dogs") "Dogs" else "Cats", color = p.label, fontSize = 15.sp)

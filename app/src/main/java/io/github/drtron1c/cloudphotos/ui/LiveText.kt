@@ -283,7 +283,7 @@ fun LiveTextButton(on: Boolean, modifier: Modifier, onClick: () -> Unit) {
             .shadow(6.dp, CircleShape)
             .clip(CircleShape)
             .background(if (on) p.accent else Color(0xCC1C1C1E))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = null, indication = null, onClick = onClick)
             .size(40.dp),
         contentAlignment = Alignment.Center,
     ) {

@@ -28,10 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -173,7 +171,7 @@ fun SearchTab(vm: MainViewModel) {
 @Composable
 private fun Section(title: String) {
     Spacer(Modifier.height(18.dp))
-    Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = LocalPalette.current.label)
+    Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = LocalPalette.current.label, modifier = Modifier.staggerIn())
     Spacer(Modifier.height(10.dp))
 }
 
@@ -186,9 +184,10 @@ private fun Chip(text: String, onClick: () -> Unit) {
         fontSize = 15.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
+            .staggerIn()
             .clip(RoundedCornerShape(18.dp))
-            .background(p.placeholder)
             .clickable(onClick = onClick)
+            .background(p.placeholder)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
