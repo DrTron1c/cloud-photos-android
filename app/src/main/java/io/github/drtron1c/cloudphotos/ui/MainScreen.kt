@@ -74,6 +74,12 @@ import androidx.fragment.app.FragmentActivity
 import io.github.drtron1c.cloudphotos.photos.AlbumKind
 import io.github.drtron1c.cloudphotos.photos.MediaList
 import io.github.drtron1c.cloudphotos.vpn.VpnState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 
 @Composable
 fun AppRoot(vm: MainViewModel) {
@@ -94,13 +100,30 @@ fun AppRoot(vm: MainViewModel) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-        when (val ph = vm.phase) {
-            Phase.Starting -> SplashScreen()
-            is Phase.Login -> LoginScreen(ph, vm) { id, pw, keep -> vm.signIn(id, pw, keep) }
-            is Phase.TwoFactor -> TwoFactorScreen(ph, vm)
-            is Phase.Waiting -> WaitingScreen(ph.message) { vm.cancelSignIn() }
-            is Phase.Failed -> FailedScreen(ph.message, vm, onRetry = { vm.retryStartup() }, onSignOut = { vm.signOut() })
-            Phase.Ready -> MainScreen(vm)
+        // Each stage of opening the app fades into the next; the launch screen opens out into your library.
+        AnimatedContent(
+            targetState = phaseKind(vm.phase),
+            transitionSpec = {
+                if (targetState == "ready") {
+                    (fadeIn(tween(420, delayMillis = 80, easing = Motion.IosEase)) + scaleIn(tween(520, easing = Motion.IosEase), initialScale = 0.96f)) togetherWith
+                        (fadeOut(tween(360, easing = Motion.IosEase)) + scaleOut(tween(480, easing = Motion.IosEase), targetScale = 1.06f))
+                } else {
+                    fadeIn(tween(320, easing = Motion.IosEase)) togetherWith fadeOut(tween(220))
+                }
+            },
+            label = "phase",
+        ) { kind ->
+            // Keep showing the stage that's fading out as it was.
+            val shown = remember(kind) { arrayOf<Phase?>(null) }
+            if (phaseKind(vm.phase) == kind) shown[0] = vm.phase
+            when (val ph = shown[0]) {
+                Phase.Starting, is Phase.Waiting -> LaunchScreen(vm, ph)
+                is Phase.Login -> LoginScreen(ph, vm) { id, pw, keep -> vm.signIn(id, pw, keep) }
+                is Phase.TwoFactor -> TwoFactorScreen(ph, vm)
+                is Phase.Failed -> FailedScreen(ph.message, vm, onRetry = { vm.retryStartup() }, onSignOut = { vm.signOut() })
+                Phase.Ready -> MainScreen(vm)
+                null -> Unit
+            }
         }
         VpnBanner(vm, vpnState, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (vm.phase == Phase.Ready) 60.dp else 6.dp))
         if (vm.locked && vm.settings.lockApp) {
@@ -154,31 +177,57 @@ fun MainScreen(vm: MainViewModel) {
                 if (sidebarW > 0.dp) Sidebar(vm, Modifier.width(sidebarW).fillMaxHeight())
                 Box(Modifier.fillMaxSize().padding(start = sidebarW, end = viewerW)) {
                     CompositionLocalProvider(LocalContentWidth provides contentW, LocalNoTabBar provides noTabBar) {
-                        GlassHost(Modifier.fillMaxSize(), content = {
-                            saveable.SaveableStateProvider(vm.tab.name + vm.zone + vm.settings.newestOnTop) {
-                                when (vm.tab) {
-                                    Tab.Library -> LibraryTab(vm, onUploadClick = pickToUpload)
-                                    Tab.Albums -> AlbumsTab(vm)
-                                    Tab.Search -> SearchTab(vm)
+                        // Screens slide in from the right over the tabs (which drift left and dim), like iPhone.
+                        AnimatedRoutes(
+                            entries = (0 until inContent).map { it to vm.stack[it] },
+                            styleOf = { RouteStyle.Push },
+                            background = p.background,
+                            base = {
+                                GlassHost(Modifier.fillMaxSize(), content = {
+                                    // Switching tabs cross-fades.
+                                    Crossfade(targetState = vm.tab, animationSpec = tween(220, easing = Motion.IosEase), label = "tab") { tab ->
+                                        saveable.SaveableStateProvider(tab.name + vm.zone + vm.settings.newestOnTop) {
+                                            when (tab) {
+                                                Tab.Library -> LibraryTab(vm, onUploadClick = pickToUpload)
+                                                Tab.Albums -> AlbumsTab(vm)
+                                                Tab.Search -> SearchTab(vm)
+                                            }
+                                        }
+                                    }
+                                }) {
+                                    if (!noTabBar && !(vm.tab == Tab.Library && vm.librarySelecting)) {
+                                        TabBar(vm, navBottom, Modifier.align(Alignment.BottomCenter))
+                                    }
                                 }
-                            }
-                        }) {
-                            if (!noTabBar && !(vm.tab == Tab.Library && vm.librarySelecting)) {
-                                TabBar(vm, navBottom, Modifier.align(Alignment.BottomCenter))
-                            }
+                            },
+                        ) { i, route, leaving ->
+                            RouteView(vm, i, route, covered = leaving || i != vm.stack.lastIndex, leaving = leaving)
                         }
-                        for (i in 0 until inContent) RouteView(vm, i, vm.stack[i], covered = i != vm.stack.lastIndex)
                     }
                 }
                 if (split) {
                     Box(Modifier.align(Alignment.CenterEnd).width(viewerW).fillMaxHeight().background(p.background)) {
                         CompositionLocalProvider(LocalContentWidth provides viewerW, LocalNoTabBar provides true) {
-                            RouteView(vm, firstFull, vm.stack[firstFull], covered = firstFull != vm.stack.lastIndex, inSplit = true)
+                            // A photo beside the grid cross-fades into the next.
+                            AnimatedRoutes(
+                                entries = listOf(firstFull to vm.stack[firstFull]),
+                                styleOf = { RouteStyle.Zoom },
+                                background = p.background,
+                            ) { i, route, leaving ->
+                                RouteView(vm, i, route, covered = leaving || i != vm.stack.lastIndex, inSplit = true, leaving = leaving)
+                            }
                         }
                     }
                 }
                 val overlayFrom = if (split) firstFull + 1 else inContent
-                for (i in overlayFrom until vm.stack.size) RouteView(vm, i, vm.stack[i], covered = i != vm.stack.lastIndex)
+                // Full-screen: photos open out of their thumbnail (the viewer animates itself); the rest grow in.
+                AnimatedRoutes(
+                    entries = (overlayFrom until vm.stack.size).map { it to vm.stack[it] },
+                    styleOf = { if (it is Route.Viewer) RouteStyle.Custom else RouteStyle.Zoom },
+                    background = p.background,
+                ) { i, route, leaving ->
+                    RouteView(vm, i, route, covered = leaving || i != vm.stack.lastIndex, leaving = leaving)
+                }
             }
         }) {
             // Liquid Glass banners at the top: update available / what's new / VPN.
@@ -269,48 +318,50 @@ fun MainScreen(vm: MainViewModel) {
 
 /** One screen of the navigation stack. */
 @Composable
-private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean, inSplit: Boolean = false) {
+private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean, inSplit: Boolean = false, leaving: Boolean = false) {
+    // A screen on its way out can't navigate any more.
+    val back: () -> Unit = { if (!leaving) vm.back() }
     key(i, route) {
         when (route) {
             is Route.Grid -> {
                 val list = vm.listByKey(route.key)
-                if (list == null) LaunchedEffect(Unit) { vm.back() }
+                if (list == null) LaunchedEffect(Unit) { back() }
                 else AlbumGrid(vm, list, level = i + 1, covered = covered)
             }
             is Route.Viewer -> {
                 val list = vm.listByKey(route.key)
-                if (list == null) LaunchedEffect(Unit) { vm.back() }
-                else ViewerScreen(vm, list, route.index, covered, level = i + 1, inSplit = inSplit) { vm.back() }
+                if (list == null) LaunchedEffect(Unit) { back() }
+                else ViewerScreen(vm, list, route.index, covered, level = i + 1, inSplit = inSplit) { back() }
             }
             is Route.Slideshow -> {
                 val list = vm.listByKey(route.key)
-                if (list == null) LaunchedEffect(Unit) { vm.back() }
-                else SlideshowScreen(vm, list, route.index, level = i + 1) { vm.back() }
+                if (list == null) LaunchedEffect(Unit) { back() }
+                else SlideshowScreen(vm, list, route.index, level = i + 1) { back() }
             }
             is Route.Editor -> {
                 val asset = vm.listByKey(route.key)?.get(route.index)
-                if (asset == null) LaunchedEffect(Unit) { vm.back() }
-                else EditorScreen(vm, asset) { vm.back() }
+                if (asset == null) LaunchedEffect(Unit) { back() }
+                else EditorScreen(vm, asset) { back() }
             }
             is Route.Trim -> {
                 val asset = vm.listByKey(route.key)?.get(route.index)
-                if (asset == null) LaunchedEffect(Unit) { vm.back() }
-                else TrimScreen(vm, asset) { vm.back() }
+                if (asset == null) LaunchedEffect(Unit) { back() }
+                else TrimScreen(vm, asset) { back() }
             }
             is Route.MemoryPlayer -> {
                 val memory = vm.memoryById(route.id)
-                if (memory == null) LaunchedEffect(Unit) { vm.back() }
-                else MemoryPlayerScreen(vm, memory, level = i + 1) { vm.back() }
+                if (memory == null) LaunchedEffect(Unit) { back() }
+                else MemoryPlayerScreen(vm, memory, level = i + 1) { back() }
             }
-            Route.Settings -> SettingsScreen(vm) { vm.back() }
-            Route.AllAlbums -> AllAlbumsScreen(vm) { vm.back() }
-            Route.AppIdentity -> IdentityScreen(vm) { vm.back() }
-            Route.Vpn -> VpnScreen(vm) { vm.back() }
-            Route.Memories -> MemoriesScreen(vm) { vm.back() }
-            Route.People -> PeopleScreen(vm) { vm.back() }
-            is Route.Person -> PersonScreen(vm, route.id, level = i + 1, covered = covered) { vm.back() }
-            Route.Places -> PlacesScreen(vm) { vm.back() }
-            Route.Similar -> SimilarScreen(vm) { vm.back() }
+            Route.Settings -> SettingsScreen(vm) { back() }
+            Route.AllAlbums -> AllAlbumsScreen(vm) { back() }
+            Route.AppIdentity -> IdentityScreen(vm) { back() }
+            Route.Vpn -> VpnScreen(vm) { back() }
+            Route.Memories -> MemoriesScreen(vm) { back() }
+            Route.People -> PeopleScreen(vm) { back() }
+            is Route.Person -> PersonScreen(vm, route.id, level = i + 1, covered = covered) { back() }
+            Route.Places -> PlacesScreen(vm) { back() }
+            Route.Similar -> SimilarScreen(vm) { back() }
         }
     }
 }
@@ -414,4 +465,13 @@ private fun TabItem(icon: ImageVector, label: String, showLabel: Boolean, select
         Icon(icon, label, tint = tint, modifier = Modifier.size(if (showLabel) 26.dp else 30.dp))
         if (showLabel) Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
+}
+
+/** Which stage of opening the app [p] is (stages fade into each other; changes within one don't). */
+private fun phaseKind(p: Phase): String = when (p) {
+    Phase.Starting, is Phase.Waiting -> "launch"
+    is Phase.Login -> "login"
+    is Phase.TwoFactor -> "twofactor"
+    is Phase.Failed -> "failed"
+    Phase.Ready -> "ready"
 }

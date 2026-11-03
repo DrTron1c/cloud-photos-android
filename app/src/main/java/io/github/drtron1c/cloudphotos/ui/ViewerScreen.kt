@@ -147,6 +147,11 @@ import okhttp3.OkHttpClient
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 
 /** How far photos and videos zoom (× the fitted size). Full-resolution detail is loaded as you go in. */
 const val MAX_ZOOM = 16f
@@ -201,8 +206,14 @@ fun ViewerScreen(
     var addToAlbum by remember { mutableStateOf<Asset?>(null) }
     var liveTrigger by remember { mutableIntStateOf(0) }
     // Live Text: the photo's text laid over it, selectable (long-press, T or the Text button).
-    var liveText by remember { mutableStateOf<Pair<String, io.github.drtron1c.cloudphotos.ai.TextLayout>?>(null) }
-    var resetZoom by remember { mutableIntStateOf(0) }
+    // Live Text: text read on request (Text button, T, or a long-press before it was read in the
+    // background) with where the long-press was, and each photo's selection. Hidden and Recently
+    // Deleted photos are only read on request, and nothing read from them is kept.
+    var textRequest by remember { mutableStateOf<TextRequest?>(null) }
+    val textStates = remember { HashMap<String, LiveTextState>() }
+    fun textStateOf(id: String) = textStates.getOrPut(id) { LiveTextState() }
+    fun isPrivate(a: Asset) = spec.kind == AlbumKind.Hidden || spec.kind == AlbumKind.Deleted || a.isHidden
+    var zoomedIn by remember { mutableStateOf(false) }
     // The globe button: where this was taken, on the map.
     var mapFor by remember { mutableStateOf<Asset?>(null) }
     // Shared Albums: likes and comments.
@@ -239,27 +250,35 @@ fun ViewerScreen(
     }
     DisposableEffect(inSplit) { onDispose { if (inSplit) vm.viewingId = null } }
 
-    fun readText(a: Asset, fromLongPress: Boolean = false) {
+    fun readText(a: Asset, fromLongPress: Boolean = false, point: androidx.compose.ui.geometry.Offset? = null) {
         // A long-press on a Live Photo plays it unless there's text to select.
         val quiet = fromLongPress && a.isLive && !vm.textReaderReady
-        vm.readText(a, quiet = quiet) { layout ->
+        vm.readText(a, quiet = quiet, private = isPrivate(a)) { layout ->
             when {
-                layout != null && layout.lines.isNotEmpty() -> {
-                    resetZoom++
-                    chrome = false
-                    liveText = a.id to layout
-                }
+                layout != null && layout.lines.isNotEmpty() -> textRequest = TextRequest(a.id, layout, point)
                 fromLongPress && a.isLive -> liveTrigger++
                 layout != null -> vm.toast("No text found in this photo")
             }
         }
     }
 
+    // Read the text of the photo you're looking at in the background (on the device), so a
+    // long-press on a word selects it at once — like iPhone. Never for Hidden / Recently Deleted.
+    LaunchedEffect(pager.settledPage, list[pager.settledPage]?.id, covered) {
+        val a = list[pager.settledPage] ?: return@LaunchedEffect
+        if (covered || a.isVideo || a.isGif || isPrivate(a) || vm.offlineMode || !vm.textReaderReady) return@LaunchedEffect
+        if (vm.textLayoutOf(a.id) != null) return@LaunchedEffect
+        delay(350)
+        vm.readText(a, quiet = true) {}
+    }
+    val currentText = list[pager.currentPage]?.let { textStateOf(it.id) }
+    androidx.activity.compose.BackHandler(enabled = currentText?.active == true && !covered) { currentText?.clear() }
+
     KeyShortcuts(vm, level, enabled = !covered && !vm.inPip) { e ->
         val a = list[pager.currentPage]
         val code = e.keyCode
         when {
-            code == KeyEvent.KEYCODE_ESCAPE -> { if (liveText != null) liveText = null else onClose(); true }
+            code == KeyEvent.KEYCODE_ESCAPE -> { val t = a?.let { textStateOf(it.id) }; if (t?.active == true) t.clear() else onClose(); true }
             code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_PAGE_DOWN -> {
                 if (pager.currentPage < count - 1) scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }; true
             }
@@ -308,7 +327,21 @@ fun ViewerScreen(
         }
     }
 
-    val showChrome = chrome && !vm.inPip
+    // Opening and closing: the photo grows out of its thumbnail in the grid and shrinks back into it,
+    // like iPhone. With no thumbnail on screen (or in split view) it fades and grows instead.
+    val motion = LocalRouteMotion.current
+    val heroOn = motion != null && !inSplit
+    var viewerBox by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val settled by remember(motion, heroOn) { derivedStateOf { !heroOn || (motion!!.progress.value > 0.85f && !motion.leaving) } }
+    val heroRunning by remember(motion, heroOn) { derivedStateOf { heroOn && motion!!.progress.value < 0.999f } }
+    LaunchedEffect(motion?.leaving) {
+        // Closing: make sure the grid shows where you are, so the photo can land in its thumbnail.
+        if (motion?.leaving == true) vm.lastViewed = list.key to pager.currentPage
+    }
+    val currentId = list[pager.currentPage]?.id
+    LaunchedEffect(heroRunning, currentId) { HeroState.hidden = if (heroRunning && currentId != null) list.key + "/" + currentId else null }
+    DisposableEffect(Unit) { onDispose { HeroState.hidden = null } }
+    val showChrome = chrome && !vm.inPip && settled
     val baseBg by animateColorAsState(if (showChrome) p.background else Color.Black, label = "viewerBg")
     val fade = 1f - (flick.offsetFraction * 1.6f).coerceIn(0f, 1f)
     val dragging = flick.gestureState !is FlickToDismissState.GestureState.Idle
@@ -317,8 +350,52 @@ fun ViewerScreen(
     val viewerGlass = if (LocalGlassEnabled.current) rememberGlassBackdrop() else null
     val glassOn = viewerGlass != null
     CompositionLocalProvider(LocalGlassBackdrop provides viewerGlass) {
-    Box(Modifier.fillMaxSize().background(baseBg.copy(alpha = fade))) {
-        FlickToDismiss(state = flick, modifier = Modifier.fillMaxSize().glassSource(viewerGlass)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { viewerBox = it.boundsInRoot() }
+            .drawBehind { drawRect(baseBg.copy(alpha = fade * (if (heroOn) motion!!.progress.value else 1f))) },
+    ) {
+        val flickedAway = flick.gestureState is FlickToDismissState.GestureState.Dismissed
+        FlickToDismiss(
+            state = flick,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (!heroOn) return@graphicsLayer
+                    val pr = motion!!.progress.value
+                    if (pr >= 0.999f) return@graphicsLayer
+                    val a = list[pager.currentPage]
+                    val thumb = a?.let { ThumbBounds.get(list.key + "/" + it.id) }
+                    val aspect = a?.let { heroAspect(it) } ?: 0f
+                    if (thumb == null || aspect <= 0f || zoomedIn || flickedAway || viewerBox.width <= 0f) {
+                        alpha = pr
+                        val k = 0.92f + 0.08f * pr
+                        scaleX = k; scaleY = k
+                        return@graphicsLayer
+                    }
+                    val full = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
+                    val fit = fitIn(full, aspect)
+                    val t = thumb.translate(-viewerBox.left, -viewerBox.top)
+                    // The thumbnail is a centre-crop of the photo (or the whole photo in the "fit" grid).
+                    val s0 = if (vm.settings.aspectGrid) minOf(t.width / fit.width, t.height / fit.height) else coverScale(fit.size, t.size)
+                    val k = s0 + (1f - s0) * pr
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(fit.center.x / size.width, fit.center.y / size.height)
+                    scaleX = k; scaleY = k
+                    translationX = (t.center.x - fit.center.x) * (1f - pr)
+                    translationY = (t.center.y - fit.center.y) * (1f - pr)
+                    val cw = t.width / s0
+                    val ch = t.height / s0
+                    val crop = androidx.compose.ui.geometry.Rect(fit.center.x - cw / 2, fit.center.y - ch / 2, fit.center.x + cw / 2, fit.center.y + ch / 2)
+                    val window = lerpRect(crop, full, pr)
+                    shape = object : androidx.compose.ui.graphics.Shape {
+                        override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density) =
+                            androidx.compose.ui.graphics.Outline.Rectangle(window)
+                    }
+                    clip = true
+                }
+                .glassSource(viewerGlass),
+        ) {
             HorizontalPager(
                 state = pager,
                 userScrollEnabled = !vm.inPip,
@@ -349,14 +426,24 @@ fun ViewerScreen(
                         vm = vm,
                         asset = asset,
                         liveTrigger = if (pager.currentPage == page) liveTrigger else 0,
-                        resetZoom = if (pager.currentPage == page) resetZoom else 0,
+                        chrome = showChrome && !dragging,
+                        top = statusTop,
+                        controlsBottom = navBottom + 56.dp,
+                        text = textRequest?.takeIf { it.id == asset.id }?.layout ?: vm.textLayoutOf(asset.id),
+                        textRequest = textRequest?.takeIf { it.id == asset.id },
+                        textState = textStateOf(asset.id),
+                        onTextRequestHandled = { textRequest = textRequest?.let { r -> if (r.id == asset.id) r.copy(point = null, handled = true) else r } },
                         onTap = { chrome = !chrome },
                         onZoomIn = { chrome = false },
-                        onLongPress = {
-                            // Side by side with another app: long-press drags the photo into it;
-                            // otherwise it selects the text in the photo (or plays a Live Photo).
-                            if (vm.canDragOut(context)) vm.startDragOut(view, asset)
-                            else readText(asset, fromLongPress = true)
+                        onZoomChange = { if (pager.currentPage == page) zoomedIn = it },
+                        onLongPress = { point ->
+                            // Not on text. Side by side with another app: drag the photo into it;
+                            // otherwise read the text if it isn't yet (or play a Live Photo).
+                            when {
+                                vm.canDragOut(context) -> vm.startDragOut(view, asset)
+                                textRequest?.id == asset.id || vm.textLayoutOf(asset.id) != null -> if (asset.isLive) liveTrigger++
+                                else -> readText(asset, fromLongPress = true, point = point)
+                            }
                         },
                     )
                 }
@@ -365,10 +452,6 @@ fun ViewerScreen(
 
         val current = list[pager.currentPage]
 
-        val shownText = liveText?.takeIf { it.first == current?.id }?.second
-        if (shownText != null) {
-            LiveTextOverlay(vm, shownText, statusTop) { liveText = null }
-        }
 
         // Top bar
         AnimatedVisibility(
@@ -616,61 +699,6 @@ fun ViewerScreen(
     }
 }
 
-/** Live Text: each line of the photo's text in place over it — drag to select, or Copy All. */
-@Composable
-private fun LiveTextOverlay(vm: MainViewModel, layout: io.github.drtron1c.cloudphotos.ai.TextLayout, top: Dp, onClose: () -> Unit) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.3f))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
-    ) {
-        val bw = constraints.maxWidth.toFloat()
-        val bh = constraints.maxHeight.toFloat()
-        val fitW = min(bw, bh * layout.aspect)
-        val fitH = fitW / layout.aspect
-        val ox = (bw - fitW) / 2
-        val oy = (bh - fitH) / 2
-        androidx.compose.foundation.text.selection.SelectionContainer {
-            Box(Modifier.fillMaxSize()) {
-                for (l in layout.lines) {
-                    val x = ox + l.x * fitW
-                    val y = oy + l.y * fitH
-                    val w = (l.w * fitW).coerceAtLeast(8f)
-                    val h = (l.h * fitH).coerceAtLeast(8f)
-                    Box(
-                        Modifier
-                            .offset { androidx.compose.ui.unit.IntOffset(x.roundToInt(), y.roundToInt()) }
-                            .size(with(density) { w.toDp() }, with(density) { h.toDp() })
-                            .background(Color.White.copy(alpha = 0.85f), RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            l.text, color = Color.Black,
-                            fontSize = with(density) { (h * 0.62f).toSp() },
-                            maxLines = 1, softWrap = false,
-                            modifier = Modifier.padding(horizontal = 2.dp),
-                        )
-                    }
-                }
-            }
-        }
-        Row(Modifier.align(Alignment.TopEnd).padding(top = top + 12.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(text = "Copy All", onClick = {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(layout.lines.joinToString("\n") { it.text }))
-                vm.toast("Text copied")
-            })
-            Pill(text = "Done", onClick = onClose)
-        }
-        Text(
-            "Long-press a word, then drag to select",
-            color = Color.White, fontSize = 13.sp,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)
-                .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
-}
 
 /** Where a photo or video was taken: its place name and a map with it on (globe button). */
 @Composable
@@ -808,12 +836,21 @@ private fun PhotoPage(
     vm: MainViewModel,
     asset: Asset,
     liveTrigger: Int,
-    resetZoom: Int,
+    chrome: Boolean,
+    top: Dp,
+    controlsBottom: Dp,
+    text: io.github.drtron1c.cloudphotos.ai.TextLayout?,
+    textRequest: TextRequest?,
+    textState: LiveTextState,
+    onTextRequestHandled: () -> Unit,
     onTap: () -> Unit,
     onZoomIn: () -> Unit,
-    onLongPress: () -> Unit,
+    onZoomChange: (Boolean) -> Unit,
+    onLongPress: (androidx.compose.ui.geometry.Offset?) -> Unit,
 ) {
     val context = LocalContext.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val image = asset.displayImage
     Box(Modifier.fillMaxSize()) {
         if (image == null) {
@@ -836,17 +873,90 @@ private fun PhotoPage(
         val zoomable = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MAX_ZOOM))
         val zoom = rememberZoomableImageState(zoomable)
         HideBarsWhenZoomed(zoomable, onZoomIn)
-        // Live Text lines up with the photo as it fits the screen.
-        LaunchedEffect(resetZoom) { if (resetZoom > 0) runCatching { zoomable.resetZoom() } }
-        ZoomableAsyncImage(
-            model = request,
-            contentDescription = asset.filename,
-            imageLoader = vm.imageLoader,
-            state = zoom,
-            modifier = Modifier.fillMaxSize(),
-            onClick = { onTap() },
-            onLongClick = { onLongPress() },
-        )
+        val zoomChange by rememberUpdatedState(onZoomChange)
+        LaunchedEffect(zoomable) {
+            androidx.compose.runtime.snapshotFlow { (zoomable.zoomFraction ?: 0f) > 0.02f }.collect { zoomChange(it) }
+        }
+
+        // Live Text: where each word is (follows the photo as it zooms), and what's selected.
+        val map = remember(text) { text?.let { io.github.drtron1c.cloudphotos.ai.LiveTextMap(it) }?.takeIf { !it.isEmpty } }
+        val mapNow by rememberUpdatedState(map)
+        val bounds = { zoomable.transformedContentBounds }
+        fun norm(o: androidx.compose.ui.geometry.Offset): androidx.compose.ui.geometry.Offset? {
+            val b = zoomable.transformedContentBounds
+            return if (b.width <= 0f || b.height <= 0f) null else androidx.compose.ui.geometry.Offset((o.x - b.left) / b.width, (o.y - b.top) / b.height)
+        }
+        // Text read on request: select the word that was long-pressed, or light up all the text.
+        LaunchedEffect(textRequest) {
+            val r = textRequest ?: return@LaunchedEffect
+            if (r.handled) return@LaunchedEffect
+            val m = io.github.drtron1c.cloudphotos.ai.LiveTextMap(r.layout)
+            val word = r.point?.let { m.wordAt(it.x, it.y) }
+            if (word != null) {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                textState.selection = word
+                textState.showAll = false
+            } else textState.showAll = !textState.showAll
+            onTextRequestHandled()
+        }
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { liveTextGestures({ mapNow }, textState, bounds) }) {
+            ZoomableAsyncImage(
+                model = request,
+                contentDescription = asset.filename,
+                imageLoader = vm.imageLoader,
+                state = zoom,
+                modifier = Modifier.fillMaxSize(),
+                onClick = { off ->
+                    val m = map
+                    if (m != null && textState.active) {
+                        val n = norm(off)
+                        val word = n?.let { m.wordAt(it.x, it.y) }
+                        when {
+                            textState.showAll && word != null -> textState.selection = word
+                            textState.showAll && textState.selection != null -> textState.selection = null
+                            else -> textState.clear()
+                        }
+                    } else onTap()
+                },
+                onLongClick = { off ->
+                    val n = norm(off)
+                    val word = if (map != null && n != null) map.wordAt(n.x, n.y) else null
+                    if (word != null) {
+                        // On a word: it's selected at once; keep your finger down and drag to select more.
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        textState.startFrom(word)
+                    } else onLongPress(n)
+                },
+            )
+            if (map != null && textState.active) {
+                LiveTextLayer(
+                    map = map,
+                    state = textState,
+                    bounds = bounds,
+                    top = top,
+                    onCopy = { t ->
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(t))
+                        vm.toast("Copied")
+                    },
+                    onShare = { t ->
+                        vm.expectingExternal = true
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, t)
+                        context.startActivity(android.content.Intent.createChooser(send, null))
+                    },
+                )
+            }
+        }
+        // The Live Text button, when the photo has text (like iPhone).
+        AnimatedVisibility(
+            visible = map != null && chrome,
+            enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.7f),
+            exit = fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.7f),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = controlsBottom + 14.dp),
+        ) {
+            LiveTextButton(on = textState.showAll, modifier = Modifier) {
+                if (textState.showAll) textState.clear() else { textState.selection = null; textState.showAll = true }
+            }
+        }
         val motion = asset.liveVideo
         if (motion != null && liveTrigger > 0) {
             LivePlayback(vm, motion, liveTrigger)
@@ -1277,4 +1387,11 @@ private fun InfoLine(label: String, value: String) {
         Spacer(Modifier.height(6.dp))
         HorizontalDivider(thickness = 0.5.dp, color = p.separator)
     }
+}
+
+/** The photo's shape as the viewer shows it (from the pictures iCloud renders, which are upright). */
+private fun heroAspect(a: Asset): Float {
+    fun r(v: io.github.drtron1c.cloudphotos.photos.Version?) = v?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height }
+    val still = if (a.isVideo) r(a.stillFor(a.playbackVideo)) else r(a.edited) ?: r(a.medium) ?: r(a.thumb)
+    return still ?: if (a.width > 0 && a.height > 0) a.width.toFloat() / a.height else 0f
 }

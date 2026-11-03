@@ -211,6 +211,7 @@ fun MemoryCard(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp? = n
     Box(
         modifier
             .then(if (height != null) Modifier.height(height) else Modifier.aspectRatio(1.5f))
+            .pressScale()
             .clip(RoundedCornerShape(18.dp))
             .combinedClickable(
                 onClick = { vm.playMemory(m) },

@@ -213,6 +213,7 @@ private fun PeriodCard(vm: MainViewModel, library: MediaList, period: Period, by
         Modifier
             .fillMaxWidth()
             .aspectRatio(if (byYear) 1.25f else 1.5f)
+            .pressScale(0.97f)
             .shadow(3.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(p.placeholder)

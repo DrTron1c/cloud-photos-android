@@ -270,11 +270,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- sign-in ----------------
 
+    /** What the launch screen says is happening. */
+    var startupStatus by mutableStateOf("Starting…")
+        private set
+
     private suspend fun startup() {
+        startupStatus = "Starting…"
         phase = Phase.Starting
         val auth = graph.auth
         // Proton VPN first, so nothing reaches the network outside it.
         if (vpn.shouldAutoConnect()) {
+            startupStatus = "Connecting to Proton VPN…"
             val ok = vpn.connect()
             if (!ok && settings.vpnRequire) {
                 phase = Phase.Failed(
@@ -284,6 +290,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
         }
+        startupStatus = "Signing in to iCloud…"
         try {
             if (auth.resume()) {
                 afterSignedIn(); return
@@ -1380,22 +1387,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Text-with-positions already read this session (Live Text). */
-    private val textLayouts = HashMap<String, io.github.drtron1c.cloudphotos.ai.TextLayout>()
+    /** Text read from photos this session (library photos only — never Hidden / Recently Deleted). */
+    private val textLayouts = androidx.compose.runtime.mutableStateMapOf<String, io.github.drtron1c.cloudphotos.ai.TextLayout>()
+    private val textReading = HashMap<String, MutableList<(io.github.drtron1c.cloudphotos.ai.TextLayout?) -> Unit>>()
+
+    fun textLayoutOf(id: String): io.github.drtron1c.cloudphotos.ai.TextLayout? = textLayouts[id]
+
+    /** Tests: as if the photo's text had been read. */
+    @androidx.annotation.VisibleForTesting
+    fun putTextLayoutForTest(id: String, layout: io.github.drtron1c.cloudphotos.ai.TextLayout) { textLayouts[id] = layout }
 
     /**
-     * Live Text: the words in this photo and where they are, read on the device (the text reader
-     * is downloaded once if needed). [quiet] = don't download or complain (long-press on a Live Photo).
+     * Reads a photo's text on the device (Live Text). [private] (Hidden / Recently Deleted): read
+     * only because you asked, and nothing is kept — not in this session's list, not in search.
      */
-    fun readText(asset: Asset, quiet: Boolean = false, onResult: (io.github.drtron1c.cloudphotos.ai.TextLayout?) -> Unit) {
-        textLayouts[asset.id]?.let { onResult(it); return }
+    fun readText(asset: Asset, quiet: Boolean = false, private: Boolean = false, onResult: (io.github.drtron1c.cloudphotos.ai.TextLayout?) -> Unit) {
+        if (!private) textLayouts[asset.id]?.let { onResult(it); return }
+        val key = (if (private) "private:" else "") + asset.id
+        // Already being read (e.g. in the background): wait for that instead of reading twice.
+        textReading[key]?.let { waiting ->
+            waiting += onResult
+            if (!quiet) busy = "Reading text…"
+            return
+        }
+        val waiting = mutableListOf(onResult)
+        textReading[key] = waiting
+        fun finish(layout: io.github.drtron1c.cloudphotos.ai.TextLayout?) {
+            textReading.remove(key)
+            waiting.forEach { it(layout) }
+        }
         viewModelScope.launch {
             vision.load()
             if (!vision.textPack.present()) {
-                if (quiet || offlineMode) { if (!quiet) toast("The text reader isn't downloaded yet"); onResult(null); return@launch }
+                if (quiet || offlineMode) { if (!quiet) toast("The text reader isn't downloaded yet"); finish(null); return@launch }
                 busy = "Getting the text reader (${megabytes(vision.textPack.downloadSize)}, once)…"
                 val ok = vision.textPack.download(http)
                 busy = null
-                if (!ok) { toast("Couldn't download the text reader"); onResult(null); return@launch }
+                if (!ok) { toast("Couldn't download the text reader"); finish(null); return@launch }
             }
             if (!quiet) busy = "Reading text…"
             try {
@@ -1407,18 +1435,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             ?: http.newCall(okhttp3.Request.Builder().url(ver.url).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
                     }
                 }
-                val layout = bytes?.let { b -> withContext(Dispatchers.Default) { vision.readLayout(asset.id, b) } }
+                val layout = bytes?.let { b -> withContext(Dispatchers.Default) { vision.readLayout(asset.id, b, remember = !private) } }
                 busy = null
-                if (layout == null) { if (!quiet) toast("Couldn't read this photo"); onResult(null); return@launch }
-                textLayouts[asset.id] = layout
-                if (settings.aiText) vision.save()
-                onResult(layout)
+                if (layout == null) { if (!quiet) toast("Couldn't read this photo"); finish(null); return@launch }
+                if (!private) {
+                    textLayouts[asset.id] = layout
+                    if (settings.aiText) vision.save()
+                }
+                finish(layout)
             } catch (e: CancellationException) {
+                textReading.remove(key)
                 throw e
             } catch (e: Throwable) {
                 busy = null
                 if (!quiet) toast("Couldn't read the text: ${e.message ?: e.javaClass.simpleName}")
-                onResult(null)
+                finish(null)
             }
         }
     }

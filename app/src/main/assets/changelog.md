@@ -3,7 +3,8 @@
 ## Build 24 · Memories, People & Pets, Places and big-screen mode
 - **Memories** — trips, big days, seasons, years and On This Day, made on this device, played with music (three built-in tracks or your own song). Optional morning **On This Day** reminder.
 - **People & Pets** — faces found and grouped on the device; name people, merge, hide. Search “Anna beach 2025”. Dogs and cats found by Smart Search.
-- **Text in photos** — read signs, documents and screenshots: search their words, or long-press a photo to select its text (Live Text).
+- **Text in photos** — read signs, documents and screenshots: search their words, or select their text right on the photo (Live Text): long-press a word and it's selected at once — keep your finger down and drag to select more — then Copy, Select All or Share. The text is read in the background as you look at a photo, works while zoomed in, and the Live Text button lights up all of it. Hidden and Recently Deleted photos are only read when you ask, and nothing from them is kept.
+- **Animations** — photos open out of their thumbnail and shrink back into it; screens slide in and out like iPhone; tabs cross-fade; buttons and tiles respond to your touch; a new launch screen carries on from Android's own, naming each step (VPN, signing in, unlocking your library) and opening out into your library.
 - **Places** — photos grouped by town (named offline), with an optional map — place names in English.
 - **Similar Photos** — bursts and retakes grouped so you can keep the best and clear the rest.
 - **Full screen** — a tap hides everything, including the video bar; zooming in hides it too. Rounded icon in Recents.

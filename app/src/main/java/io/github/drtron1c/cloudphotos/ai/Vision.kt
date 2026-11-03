@@ -247,8 +247,11 @@ class Vision(context: Context) {
     /** Text of one photo read right now (the viewer's "Text in Photo"), and remembered. */
     fun readNow(id: String, jpeg: ByteArray): List<String>? = readLayout(id, jpeg)?.lines?.map { it.text }
 
-    /** Text of one photo with where each line is (for selecting it on the photo, like Live Text). */
-    fun readLayout(id: String, jpeg: ByteArray): TextLayout? {
+    /**
+     * Text of one photo with where each line is (for selecting it on the photo, like Live Text).
+     * [remember] = false (Hidden / Recently Deleted): nothing is kept for search.
+     */
+    fun readLayout(id: String, jpeg: ByteArray, remember: Boolean = true): TextLayout? {
         val bmp = decode(jpeg, 2400) ?: return null
         val w = bmp.width
         val h = bmp.height
@@ -256,7 +259,7 @@ class Vision(context: Context) {
         bmp.getPixels(px, 0, w, 0, 0, w, h)
         bmp.recycle()
         val lines = textModel().read(px, w, h, maxSide = 1280)
-        texts?.let { synchronized(it) { it[id] = lines.joinToString("\n") { l -> l.text } } }
+        if (remember) texts?.let { synchronized(it) { it[id] = lines.joinToString("\n") { l -> l.text } } }
         return TextLayout(
             w.toFloat() / h,
             lines.map { TextBox(it.text, it.x.toFloat() / w, it.y.toFloat() / h, it.w.toFloat() / w, it.h.toFloat() / h) },

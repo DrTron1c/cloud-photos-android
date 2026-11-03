@@ -279,7 +279,7 @@ private fun OfflineAlbums(vm: MainViewModel, top: Dp, bottom: Dp, tile: Dp) {
 private fun CollectionButton(icon: ImageVector, title: String, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        modifier.clip(RoundedCornerShape(14.dp)).background(p.placeholder).clickable(onClick = onClick).padding(vertical = 12.dp),
+        modifier.pressScale().clip(RoundedCornerShape(14.dp)).background(p.placeholder).clickable(onClick = onClick).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, tint = p.accent, modifier = Modifier.size(26.dp))
@@ -309,7 +309,7 @@ fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, onClick: () -> Unit)
     val coverIndex = if (count <= 0) -1 else if (vm.settings.newestOnTop) 0 else count - 1
     val cover = if (coverIndex >= 0) list[coverIndex] else null
     LaunchedEffect(count, cover == null) { if (coverIndex >= 0) list.ensure(coverIndex) }
-    Column(Modifier.width(size).clickable(onClick = onClick)) {
+    Column(Modifier.width(size).pressScale().clickable(onClick = onClick)) {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(p.placeholder),
             contentAlignment = Alignment.Center,
@@ -343,7 +343,7 @@ fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, onClick: () -> Unit)
 @Composable
 private fun NewAlbumTile(size: Dp, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.width(size).clickable(onClick = onClick)) {
+    Column(Modifier.width(size).pressScale().clickable(onClick = onClick)) {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(8.dp)).border(1.dp, p.separator, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,

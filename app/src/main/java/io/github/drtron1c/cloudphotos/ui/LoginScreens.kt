@@ -86,24 +86,14 @@ private fun CenteredColumn(content: @Composable () -> Unit) {
                 Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp, vertical = 32.dp),
+                    .padding(horizontal = 28.dp, vertical = 32.dp)
+                    .enterUp(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { content() }
         }
     }
 }
 
-@Composable
-fun SplashScreen() {
-    val p = LocalPalette.current
-    Box(Modifier.fillMaxSize().background(p.background), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            AppIcon(88.dp)
-            Spacer(Modifier.height(24.dp))
-            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
-        }
-    }
-}
 
 @Composable
 fun LoginScreen(state: Phase.Login, vm: MainViewModel, onSignIn: (String, String, Boolean) -> Unit) {
@@ -312,19 +302,6 @@ fun TwoFactorScreen(state: Phase.TwoFactor, vm: MainViewModel) {
     }
 }
 
-@Composable
-fun WaitingScreen(message: String, onCancel: () -> Unit) {
-    val p = LocalPalette.current
-    CenteredColumn {
-        AppIcon(72.dp)
-        Spacer(Modifier.height(28.dp))
-        CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.5.dp)
-        Spacer(Modifier.height(20.dp))
-        Text(message, color = p.label, textAlign = TextAlign.Center, fontSize = 17.sp)
-        Spacer(Modifier.height(28.dp))
-        TextButton(onClick = onCancel) { Text("Cancel") }
-    }
-}
 
 @Composable
 fun FailedScreen(message: String, vm: MainViewModel, onRetry: () -> Unit, onSignOut: () -> Unit) {

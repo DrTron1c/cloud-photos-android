@@ -8,4 +8,6 @@
     </style>
     <color name="window_bg">#FFFFFFFF</color>
     <color name="icon_bg">#FFFFFFFF</color>
+    <!-- Matches LaunchColors.flatLight / flatDark in LaunchScreen.kt. -->
+    <color name="splash_bg">#FF329AFC</color>
 </resources>

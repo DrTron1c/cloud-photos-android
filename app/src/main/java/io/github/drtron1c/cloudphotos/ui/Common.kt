@@ -96,7 +96,7 @@ fun Pill(
     val fg = if (onDark) Color.White else p.accent
     if (LocalGlassEnabled.current) {
         // Liquid Glass capsule.
-        GlassSurface(modifier, cornerRadius = null, dark = if (onDark) true else null) {
+        GlassSurface(modifier.pressScale(0.92f), cornerRadius = null, dark = if (onDark) true else null) {
             Row(
                 Modifier
                     .clickable(onClick = onClick)
@@ -112,6 +112,7 @@ fun Pill(
     val bg = if (onDark) Color.Black.copy(alpha = 0.38f) else p.card.copy(alpha = 0.9f)
     Row(
         modifier
+            .pressScale(0.92f)
             .clip(CircleShape)
             .background(bg)
             .clickable(onClick = onClick)

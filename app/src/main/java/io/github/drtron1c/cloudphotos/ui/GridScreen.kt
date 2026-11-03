@@ -116,6 +116,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.graphicsLayer
 
 fun gridColumnOptions(widthDp: Int): List<Int> =
     if (widthDp >= 600) listOf(4, 6, 9, 13, 18) else listOf(3, 5, 7, 11)
@@ -374,6 +376,7 @@ fun PhotoGrid(
                             GridCell(
                                 vm = vm,
                                 asset = asset,
+                                listKey = list.key,
                                 dense = columns >= 9,
                                 selecting = selecting,
                                 isSelected = asset != null && selected.containsKey(asset.id),
@@ -406,6 +409,7 @@ fun PhotoGrid(
                                     GridCell(
                                         vm = vm,
                                         asset = asset,
+                                        listKey = list.key,
                                         dense = columns >= 9,
                                         selecting = selecting,
                                         isSelected = asset != null && selected.containsKey(asset.id),
@@ -693,6 +697,7 @@ private fun SelectedLabel(n: Int, modifier: Modifier) {
 private fun GridCell(
     vm: MainViewModel,
     asset: Asset?,
+    listKey: String,
     dense: Boolean,
     selecting: Boolean,
     isSelected: Boolean,
@@ -700,9 +705,14 @@ private fun GridCell(
 ) {
     val p = LocalPalette.current
     val s = vm.settings
+    // Where this thumbnail is, so the photo can open out of it and close back into it.
+    val heroKey = asset?.let { "$listKey/${it.id}" }
+    DisposableEffect(heroKey) { onDispose { if (heroKey != null) ThumbBounds.remove(heroKey) } }
     Box(
         Modifier
             .aspectRatio(1f)
+            .thumbBounds(heroKey)
+            .graphicsLayer { alpha = if (heroKey != null && HeroState.hidden == heroKey) 0f else 1f }
             .background(if (s.aspectGrid) p.background else p.placeholder)
             .clickable(onClick = onClick)
     ) {
