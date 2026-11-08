@@ -252,25 +252,32 @@ fun ViewerScreen(
     DisposableEffect(inSplit) { onDispose { if (inSplit) vm.viewingId = null } }
 
     fun readText(a: Asset, fromLongPress: Boolean = false, point: androidx.compose.ui.geometry.Offset? = null) {
-        // A long-press on a Live Photo plays it unless there's text to select.
-        val quiet = fromLongPress && a.isLive && !vm.textReaderReady
+        // A long-press never brings up "Reading text…": if the text is still being read, the word
+        // you pressed is selected the moment it's ready. (A Live Photo plays if there's no text.)
+        val quiet = fromLongPress && (vm.textReaderReady || a.isLive)
         vm.readText(a, quiet = quiet, private = isPrivate(a)) { layout ->
             when {
                 layout != null && layout.lines.isNotEmpty() -> textRequest = TextRequest(a.id, layout, point)
                 fromLongPress && a.isLive -> liveTrigger++
-                layout != null -> vm.toast("No text found in this photo")
+                layout != null && !fromLongPress -> vm.toast("No text found in this photo")
             }
         }
     }
 
-    // Read the text of the photo you're looking at in the background (on the device), so a
-    // long-press on a word selects it at once — like iPhone. Never for Hidden / Recently Deleted.
+    // Read the photo's text (on the device) the moment it opens — then the photos either side, so
+    // swiping on is ready too — so a long-press on a word selects it at once, like iPhone, with no
+    // "Reading text…". Never for Hidden / Recently Deleted (those are only read when you ask).
     LaunchedEffect(pager.settledPage, list[pager.settledPage]?.id, covered) {
-        val a = list[pager.settledPage] ?: return@LaunchedEffect
-        if (covered || a.isVideo || a.isGif || isPrivate(a) || vm.offlineMode || !vm.textReaderReady) return@LaunchedEffect
-        if (vm.textLayoutOf(a.id) != null) return@LaunchedEffect
-        delay(350)
-        vm.readText(a, quiet = true) {}
+        if (covered || vm.offlineMode || !vm.textReaderReady) return@LaunchedEffect
+        val here = pager.settledPage
+        for (p in listOf(here, here + 1, here - 1)) {
+            if (p !in 0 until count) continue
+            val a = list[p] ?: continue
+            if (a.isVideo || a.isGif || isPrivate(a) || vm.textLayoutOf(a.id) != null) continue
+            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { done ->
+                vm.readText(a, quiet = true) { if (done.isActive) done.resumeWith(Result.success(Unit)) }
+            }
+        }
     }
     val currentText = list[pager.currentPage]?.let { textStateOf(it.id) }
     androidx.activity.compose.BackHandler(enabled = currentText?.active == true && !covered) { currentText?.clear() }

@@ -1419,7 +1419,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Already being read (e.g. in the background): wait for that instead of reading twice.
         textReading[key]?.let { waiting ->
             waiting += onResult
-            if (!quiet) busy = "Reading text…"
+            if (!quiet) showReadingLater(key)
             return
         }
         val waiting = mutableListOf(onResult)
@@ -1437,7 +1437,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 busy = null
                 if (!ok) { toast("Couldn't download the text reader"); finish(null); return@launch }
             }
-            if (!quiet) busy = "Reading text…"
+            if (!quiet) showReadingLater(key)
             try {
                 val v = asset.edited ?: asset.medium ?: asset.thumbnail
                 val bytes = withContext(Dispatchers.IO) {
@@ -1448,7 +1448,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 val layout = bytes?.let { b -> withContext(Dispatchers.Default) { vision.readLayout(asset.id, b, remember = !private) } }
-                busy = null
+                // Only our own message (reading in the background mustn't clear an upload's, say).
+                if (busy == "Reading text…") busy = null
                 if (layout == null) { if (!quiet) toast("Couldn't read this photo"); finish(null); return@launch }
                 if (!private) {
                     textLayouts[asset.id] = layout
@@ -1459,10 +1460,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 textReading.remove(key)
                 throw e
             } catch (e: Throwable) {
-                busy = null
+                if (busy == "Reading text…") busy = null
                 if (!quiet) toast("Couldn't read the text: ${e.message ?: e.javaClass.simpleName}")
                 finish(null)
             }
+        }
+    }
+
+    /** "Reading text…" only if it's taking a while (usually it's ready before you ask). */
+    private fun showReadingLater(key: String) {
+        viewModelScope.launch {
+            delay(600)
+            if (textReading.containsKey(key) && busy == null) busy = "Reading text…"
         }
     }
 
