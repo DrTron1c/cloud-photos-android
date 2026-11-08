@@ -52,6 +52,9 @@ class AppGraph(context: Context) {
     val http = buildHttpClient(cookieJar, authState, prefs) { vpnGate() }
     val auth = AppleAuth(http, authState, cookieJar)
 
+    /** The app has your library open with a working session (background jobs can use it as it is). */
+    @Volatile var sessionReady = false
+
     /** Set by the UI layer: how to recover when CloudKit says the session is gone. */
     @Volatile var reauthHandler: suspend () -> Boolean = { false }
     val photos = PhotosApi(http, authState) { reauthHandler() }

@@ -19,6 +19,8 @@ data class ReleaseInfo(
 /** Reads the JSON GitHub returns for `GET /repos/{owner}/{repo}/releases/tags/{tag}`. Pure, so it is unit tested. */
 object ReleaseParser {
     const val APK_NAME = "CloudPhotos.apk"
+    /** Published next to the APK: which build it is, without GitHub's (rate-limited) API. */
+    const val VERSION_FILE = "version.json"
     private val CODE_LINE = Regex("(?im)^\\s*versionCode\\s*[:=]\\s*(\\d+)\\s*$")
     private val BUILD_IN_TITLE = Regex("(?i)\\bbuild\\s*#?\\s*(\\d+)")
 
@@ -43,6 +45,21 @@ object ReleaseParser {
             apkUrl = url,
             sizeBytes = apk.optLong("size", 0L),
             notes = Changelog.newestItems(body),
+        )
+    }
+
+    /** Reads [VERSION_FILE]: `{"versionCode": N, "title": "...", "size": bytes, "notes": "release notes"}`. */
+    fun parseVersionFile(text: String, apkUrl: String): ReleaseInfo? {
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        val code = root.optInt("versionCode", 0).takeIf { it > 0 } ?: return null
+        val notes = root.optString("notes")
+        return ReleaseInfo(
+            versionCode = code,
+            title = root.optString("title").ifBlank { "Cloud Photos build $code" },
+            changes = changesLine(notes),
+            apkUrl = apkUrl,
+            sizeBytes = root.optLong("size", 0L),
+            notes = Changelog.newestItems(notes),
         )
     }
 

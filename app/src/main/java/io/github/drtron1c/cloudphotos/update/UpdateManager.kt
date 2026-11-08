@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,15 +71,19 @@ class UpdateManager(
 
     private var lastCheckStartedAt = 0L
     private var work: Job? = null
+    private var retry: Job? = null
+    private var failedInARow = 0
 
+    /** Called once the app is online (after Proton VPN, if used, has connected). */
     fun checkOnLaunch() {
         if (settings.checkUpdates) scope.launch { check() }
     }
 
-    /** Back in the app: at most every half hour. */
+    /** Back in the app: every quarter of an hour — or straight away if the last check failed. */
     fun checkOnForeground() {
         val since = SystemClock.elapsedRealtime() - lastCheckStartedAt
-        if (lastCheckStartedAt != 0L && since < FOREGROUND_INTERVAL_MS) return
+        val failed = _state.value.let { it is UpdateState.Failed && it.info == null }
+        if (lastCheckStartedAt != 0L && since < FOREGROUND_INTERVAL_MS && !failed) return
         checkOnLaunch()
     }
 
@@ -92,6 +97,7 @@ class UpdateManager(
         _state.value = UpdateState.Checking
         _state.value = try {
             val info = fetchLatest()
+            failedInARow = 0
             if (ReleaseParser.isNewer(info.versionCode, installedVersionCode)) {
                 _bannerDismissed.value = false
                 UpdateState.Available(info)
@@ -101,6 +107,15 @@ class UpdateManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Couldn't reach GitHub (no connection yet, say): look again in a minute, a few times.
+            failedInARow++
+            if (failedInARow <= 4 && settings.checkUpdates) {
+                retry?.cancel()
+                retry = scope.launch {
+                    delay(60_000L * failedInARow)
+                    if (_state.value.let { it is UpdateState.Failed && it.info == null }) check()
+                }
+            }
             UpdateState.Failed(describe(e), null)
         }
     }
@@ -111,6 +126,18 @@ class UpdateManager(
     }
 
     private suspend fun fetchLatest(): ReleaseInfo = withContext(Dispatchers.IO) {
+        try {
+            fromApi()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // GitHub's API allows only so many checks an hour from one address — and a VPN's address
+            // is shared by many people. The release's own small version file has no such limit.
+            runCatching { fromVersionFile() }.getOrNull() ?: throw e
+        }
+    }
+
+    private fun fromApi(): ReleaseInfo {
         val request = Request.Builder()
             .url("https://api.github.com/repos/$repository/releases/tags/latest")
             .header("Accept", "application/vnd.github+json")
@@ -123,13 +150,27 @@ class UpdateManager(
                 throw UpdateException(
                     when (response.code) {
                         404 -> "GitHub didn't show a release yet."
-                        403 -> "GitHub refused the request (rate limit). Try again later."
+                        403, 429 -> "GitHub refused the request (rate limit). Try again later."
                         else -> "GitHub returned HTTP ${response.code}"
                     }
                 )
             }
-            ReleaseParser.parse(response.body?.string().orEmpty())
+            return ReleaseParser.parse(response.body?.string().orEmpty())
                 ?: throw UpdateException("The latest release has no installable ${ReleaseParser.APK_NAME} yet.")
+        }
+    }
+
+    private fun fromVersionFile(): ReleaseInfo {
+        val base = "https://github.com/$repository/releases/download/latest"
+        val request = Request.Builder()
+            .url("$base/${ReleaseParser.VERSION_FILE}")
+            .header("User-Agent", USER_AGENT)
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw UpdateException("GitHub returned HTTP ${response.code}")
+            return ReleaseParser.parseVersionFile(response.body?.string().orEmpty(), "$base/${ReleaseParser.APK_NAME}")
+                ?: throw UpdateException("The latest release has no version file yet.")
         }
     }
 
@@ -274,7 +315,7 @@ class UpdateManager(
 
     companion object {
         private const val USER_AGENT = "CloudPhotos (unofficial; Android)"
-        private const val FOREGROUND_INTERVAL_MS = 30 * 60_000L
+        private const val FOREGROUND_INTERVAL_MS = 15 * 60_000L
         private const val REPORT_EVERY_BYTES = 256 * 1024L
     }
 }

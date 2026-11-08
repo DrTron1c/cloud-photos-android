@@ -146,7 +146,11 @@ jobs:
             echo
             awk '/^## /{n++} n==1' app/src/main/assets/changelog.md
           } > release-notes.txt
-          gh release create latest CloudPhotos.apk \
+          # The same, small, for the app's updater when GitHub's API rate-limits it (shared VPN addresses).
+          jq -n --argjson code ${{ github.run_number }} --arg title "Cloud Photos build ${{ github.run_number }}" \
+            --argjson size "$(stat -c%s CloudPhotos.apk)" --rawfile notes release-notes.txt \
+            '{versionCode: $code, title: $title, size: $size, notes: $notes}' > version.json
+          gh release create latest CloudPhotos.apk version.json \
             --target "${{ github.sha }}" \
             --title "Cloud Photos build ${{ github.run_number }}" \
             --notes-file release-notes.txt

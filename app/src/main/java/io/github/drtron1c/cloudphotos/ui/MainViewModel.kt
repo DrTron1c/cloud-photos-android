@@ -244,10 +244,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadWhatsNew()
         // Start-up first: it brings the VPN up (if set) before anything else goes online.
         viewModelScope.launch { startup() }
-        updates.checkOnLaunch()
+        // Smart Search can search what's already analysed straight away; the analysing itself starts
+        // once your library is open (see scheduleBackgroundWork), never racing the sign-in.
         if (settings.aiSearch || settings.aiPeople || settings.aiText) {
             viewModelScope.launch { smart.index(); vision.load() }
-            SmartIndexWorker.start(getApplication(), settings)
         }
         io.github.drtron1c.cloudphotos.settings.AppShortcuts.publish(getApplication())
         if (settings.memoriesNotify) io.github.drtron1c.cloudphotos.memories.OnThisDayWorker.schedule(getApplication(), true)
@@ -289,6 +289,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
         }
+        // Online now (through the VPN, if used): look for a newer build. (Checking any earlier
+        // raced the VPN, failed, and then didn't look again for half an hour.)
+        updates.checkOnLaunch()
         startupStatus = "Signing in to iCloud…"
         try {
             if (auth.resume()) {
@@ -447,6 +450,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         AutoUploadWorker.schedule(ctx, settings.autoUpload, settings.autoUploadWifiOnly)
         OfflineWorker.schedule(ctx, offlineAlbums.isNotEmpty())
+        // On-device analysis (Smart Search, People, text) — now that you're signed in.
+        graph.sessionReady = true
+        if (settings.aiSearch || settings.aiPeople || settings.aiText) {
+            if (aiStatus().startsWith("Waiting for you to sign in")) {
+                prefs.edit().putString(Keys.AI_STATUS, if (settings.aiChargingOnly) "Waiting until your device is charging" else "Starting…").apply()
+            }
+            SmartIndexWorker.start(ctx, settings)
+        }
     }
 
     /** CloudKit rejected us mid-session: try to quietly get a new session. */
@@ -457,9 +468,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when (val r = runCatching { auth.silentSignIn() }.getOrNull()) {
                 is AuthOutcome.SignedIn -> true
                 is AuthOutcome.NeedsTwoFactor -> {
+                    graph.sessionReady = false
                     phase = Phase.TwoFactor(r.info); false
                 }
                 null -> {
+                    graph.sessionReady = false
                     phase = Phase.Login(graph.authState.appleId, "Your iCloud session expired. Please sign in again.")
                     false
                 }
@@ -470,6 +483,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut() {
         viewModelScope.launch {
             busy = "Signing out…"
+            graph.sessionReady = false
             graph.auth.signOut()
             lists.clear()
             userAlbums = emptyList()

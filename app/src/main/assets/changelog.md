@@ -17,6 +17,7 @@
 - **More** — export to any folder, share HEIC as JPEG, Quick Settings tile for Proton VPN, long-press app-icon shortcuts.
 - **Edited videos** — a cropped video shows as cropped from the first moment: no flash of the uncropped original while it loads, and nothing of it behind or around the playing video (offline copies keep your edit too).
 - **Covers** — Memories, People & Pets, Places and Similar Photos always show their own photos, even right after photos are added or removed on another device (Similar Photos' clean-up only ever deletes the exact photos shown).
+- **Fixes** — new builds are spotted reliably, even through Proton VPN: the check now waits until the VPN is up, looks again by itself if it couldn't get through, and no longer trips over GitHub's limit on shared VPN addresses. People, Smart Search and text analysis no longer say "Waiting for you to sign in" while you're signed in: they start once your library is open.
 - **Privacy** — all of this runs on the device; Hidden and Recently Deleted photos are never analysed, and anything learned about a photo is wiped when you hide or delete it.
 
 ## Build 21 · Smart Search, Liquid Glass, Proton VPN

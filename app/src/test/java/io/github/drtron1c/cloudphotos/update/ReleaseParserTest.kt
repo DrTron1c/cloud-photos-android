@@ -47,4 +47,25 @@ class ReleaseParserTest {
         // Someone updating from build 17 sees only the newest section.
         assertEquals(1, Changelog.unseen(entries, 0, 99).size)
     }
+
+    @Test
+    fun readsTheVersionFile() {
+        // What CI publishes as version.json (for when GitHub's API rate-limits a shared VPN address).
+        val notes = "Unofficial iCloud Photos client.\n\nversionCode: 64\n\n## Build 24 · Things\n- **Live Text** — read at once.\n- **Frames** — like iPhone.\n"
+        val text = org.json.JSONObject()
+            .put("versionCode", 64)
+            .put("title", "Cloud Photos build 64")
+            .put("size", 30_684_626L)
+            .put("notes", notes)
+            .toString()
+        val info = ReleaseParser.parseVersionFile(text, "https://example.invalid/CloudPhotos.apk")!!
+        assertEquals(64, info.versionCode)
+        assertEquals("Cloud Photos build 64", info.title)
+        assertEquals(30_684_626L, info.sizeBytes)
+        assertEquals("https://example.invalid/CloudPhotos.apk", info.apkUrl)
+        assertEquals(2, info.notes.size)
+        assertTrue(ReleaseParser.isNewer(info.versionCode, 62))
+        assertNull(ReleaseParser.parseVersionFile("{}", "x"))
+        assertNull(ReleaseParser.parseVersionFile("not json", "x"))
+    }
 }

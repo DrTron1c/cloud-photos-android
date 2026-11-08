@@ -336,7 +336,21 @@ class SmartIndexWorker(context: Context, params: WorkerParameters) : CoroutineWo
             status("Downloading the text reader…")
             if (!vision.textPack.download(graph.http)) return Result.retry()
         }
-        val signedIn = runCatching { graph.auth.isSignedIn && graph.auth.resume() }.getOrDefault(false)
+        // The app has the library open: use its session as it is. Otherwise check the saved one —
+        // and if iCloud can't be reached (no connection, or the VPN isn't up), say so and try again
+        // later rather than claiming you're signed out.
+        val signedIn = when {
+            !graph.auth.isSignedIn -> false
+            graph.sessionReady -> true
+            else -> try {
+                graph.auth.resume()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                status("Waiting for a connection to iCloud…")
+                return Result.retry()
+            }
+        }
         if (!signedIn) {
             status("Waiting for you to sign in")
             return Result.success()
