@@ -2,6 +2,8 @@ package io.github.drtron1c.cloudphotos.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ImageFormat
+import android.media.ImageReader
 import android.net.Uri
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -10,8 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -20,6 +25,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.ByteArrayDataSource
@@ -42,6 +51,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicLong
 
 /** GIFs played like videos, the frame strip's exact frames, and the temporary video cache. */
 @OptIn(UnstableApi::class)
@@ -127,6 +138,153 @@ class PlaybackExtrasOnDeviceTest {
         Log.i(tag, "STRIP colours ${got.toList()}")
         assertEquals(listOf(0, 1, 2, 3), got.toList())
         rule.runOnUiThread { player.release() }
+    }
+
+    @Test
+    fun scrubbingLandsOnEachExactFrame() {
+        // Red, green, blue, yellow — half a second each, 30 frames a second.
+        val f = kit.colourVideo()
+        val cache = MediaCache(ctx, settings("test-exact"), OkHttpClient(), "media-test-exact")
+        val reader = ImageReader.newInstance(320, 240, ImageFormat.PRIVATE, 4)
+        reader.setOnImageAvailableListener({ r -> runCatching { r.acquireLatestImage()?.close() } }, android.os.Handler(android.os.Looper.getMainLooper()))
+        val shown = AtomicLong(-1)
+        lateinit var player: ExoPlayer
+        lateinit var frames: VideoFrames
+        rule.runOnUiThread {
+            player = ExoPlayer.Builder(ctx).build()
+            player.setVideoSurface(reader.surface)
+            player.setVideoFrameMetadataListener { pts, _, _, _ -> shown.set(pts) }
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
+            player.prepare()
+            frames = VideoFrames(player, Uri.fromFile(f), "colours-exact", f.length(), cache)
+            frames.exact()
+        }
+        val times = runBlocking { frames.frameTimes(1000, 2500) }
+        Log.i(tag, "EXACT ${times.size} frames: ${times.take(4)} … ${times.takeLast(2)}")
+        assertEquals("every frame's time read from the file", 60, times.size)
+        for (i in 1 until times.size) assertEquals(33_333.0, (times[i] - times[i - 1]).toDouble(), 700.0)
+        val until = System.currentTimeMillis() + 10_000
+        while (rule.runOnUiThread<Int> { player.playbackState } != Player.STATE_READY && System.currentTimeMillis() < until) Thread.sleep(50)
+        fun show(target: Long): Long {
+            shown.set(-1)
+            rule.runOnUiThread { player.seekTo(target) }
+            val end = System.currentTimeMillis() + 4000
+            while (shown.get() < 0 && System.currentTimeMillis() < end) Thread.sleep(10)
+            return shown.get()
+        }
+        // Where the strip seeks for a frame shows exactly that frame — never the one before or after.
+        val got = ArrayList<String>()
+        for (i in listOf(1, 2, 14, 15, 16, 29, 30, 31, 44, 45, 58, 59)) {
+            val pts = show(frames.seekMsFor(times[i], times[i - 1]))
+            got += "$i:${if (pts == times[i]) "ok" else "got $pts want ${times[i]}"}"
+        }
+        // And stepping goes one frame at a time, both ways.
+        val tl = FrameTimeline(2_000_000, frames.frameUs, times)
+        var s = times[20]
+        repeat(6) {
+            val next = tl.step(s, 1)
+            val pts = show(frames.seekMsFor(next, tl.previous(next)))
+            got += "+${it}:${if (pts == next) "ok" else "got $pts want $next"}"
+            s = next
+        }
+        repeat(6) {
+            val prev = tl.step(s, -1)
+            val pts = show(frames.seekMsFor(prev, tl.previous(prev)))
+            got += "-${it}:${if (pts == prev) "ok" else "got $pts want $prev"}"
+            s = prev
+        }
+        Log.i(tag, "EXACT seeks $got")
+        rule.runOnUiThread { player.release() }
+        reader.close()
+        assertTrue("every seek showed its exact frame: $got", got.all { it.endsWith(":ok") })
+    }
+
+    /** 300 frames of 33 ms, each drawn in its own shade, seeking instantly. */
+    private class FakeFrames : FrameSource {
+        override val key = "fake-strip"
+        override val aspect = 1f
+        override val frameUs = 33_000.0
+        override val instantSeek = true
+        override suspend fun frameTimes(aroundMs: Long, spanMs: Long) = LongArray(300) { it * 33_000L }
+        override fun seekMsFor(startUs: Long, previousStartUs: Long?) = startUs / 1000
+        override suspend fun pictures(timesMs: List<Long>, px: Int, onPicture: suspend (Int, Bitmap) -> Unit) {
+            for ((i, t) in timesMs.withIndex()) {
+                val shade = ((t / 33) % 200 + 40).toInt()
+                onPicture(i, Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(shade, 80, 255 - shade)) })
+            }
+        }
+    }
+
+    @Test
+    fun holdingZoomsInSoEachSlotIsOneFrame() {
+        val seeks = Collections.synchronizedList(ArrayList<Long>())
+        var pos = 3000L
+        lateinit var state: StripState
+        rule.setContent {
+            state = rememberStripState(remember { FakeFrames() })
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                FrameStrip(
+                    state, 9900,
+                    position = { pos }, playing = { false },
+                    seek = { seeks += it; pos = it },
+                    scrubbing = {}, haptics = false,
+                    modifier = Modifier.width(360.dp).testTag("strip"),
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(400)
+        rule.waitForIdle()
+        assertEquals("starts where the video is", 3000f, state.curMs, 1f)
+        assertEquals(90 * 33_000L, state.frameUs)
+        // Touch and hold: zooms in to single frames.
+        rule.onNodeWithTag("strip").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(1000)
+        Thread.sleep(400)
+        rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+        Log.i(tag, "STRIPZOOM held: target ${state.zoomTarget} zoom ${state.zoom.value}")
+        assertEquals("holding zooms in", 1f, state.zoomTarget)
+        assertEquals("all the way to single frames", 1f, state.zoom.value, 0.02f)
+        runCatching { kit.save(rule.onNodeWithTag("strip").captureToImage().asAndroidBitmap(), "strip-zoomed.png") }
+        // Move slowly, one slot at a time: one frame each, every one shown.
+        val slot = state.slotPx
+        seeks.clear()
+        repeat(5) {
+            rule.onNodeWithTag("strip").performTouchInput { moveBy(Offset(-slot, 0f)) }
+            rule.mainClock.advanceTimeBy(250)
+            rule.waitForIdle()
+        }
+        Log.i(tag, "STRIPZOOM slot $slot px, seeks $seeks, frame ${state.frameUs}")
+        assertEquals("stays zoomed in while moving slowly", 1f, state.zoomTarget)
+        assertEquals("one frame per slot, each one shown", listOf(91L, 92L, 93L, 94L, 95L).map { it * 33 }, seeks.toList())
+        rule.onNodeWithText("0:03.13").assertExists()
+        // Let go: it settles on the frame, then zooms back out.
+        rule.onNodeWithTag("strip").performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(2500)
+        Thread.sleep(1600)
+        rule.mainClock.advanceTimeBy(800)
+        rule.waitForIdle()
+        assertEquals(95 * 33_000L, state.frameUs)
+        assertEquals("zooms back out", 0f, state.zoom.value, 0.02f)
+        // The frame buttons step exactly one frame.
+        rule.runOnUiThread { state.step(-1) }
+        rule.mainClock.advanceTimeBy(400)
+        assertEquals(94 * 33L, seeks.last())
+        // A quick swipe moves a long way, zoomed out.
+        val before = state.curMs
+        rule.onNodeWithTag("strip").performTouchInput {
+            down(center)
+            moveBy(Offset(-120f, 0f), delayMillis = 16)
+            moveBy(Offset(-120f, 0f), delayMillis = 16)
+            moveBy(Offset(-120f, 0f), delayMillis = 16)
+            up()
+        }
+        rule.mainClock.advanceTimeBy(100)
+        rule.waitForIdle()
+        Log.i(tag, "STRIPZOOM swipe from $before to ${state.curMs}, zoom ${state.zoomTarget}")
+        assertEquals("a quick swipe doesn't zoom in", 0f, state.zoomTarget)
+        assertTrue("and goes far (${state.curMs - before} ms)", state.curMs - before > 1500f)
     }
 
     /** Counts downloads (opens of the "network"). */

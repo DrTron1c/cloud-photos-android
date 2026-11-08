@@ -1171,30 +1171,50 @@ private fun VideoControls(
     var buffering by remember { mutableStateOf(true) }
     var muted by remember { mutableStateOf(startMuted) }
     var scrub by remember { mutableFloatStateOf(-1f) }
-    // Dragging the bar or the frame strip moves the picture with your finger, frame by frame.
+    // Dragging the bar or the frame strip moves the picture with your finger, frame by frame: one
+    // seek at a time, always to where your finger is now (no backlog), each landing on the exact frame.
     var resumeAfter by remember { mutableStateOf(false) }
-    var lastSeek by remember { mutableLongStateOf(0L) }
-    fun scrubTo(ms: Long) {
+    val seeker = remember(player) { Seeker(player, frames?.instantSeek == true) }
+    DisposableEffect(player, seeker) {
+        val l = object : Player.Listener {
+            override fun onRenderedFirstFrame() = seeker.done()
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) seeker.done()
+            }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l); seeker.cancel() }
+    }
+    val strip = frames?.let { rememberStripState(it) }
+    fun beginScrub() {
         if (scrub < 0f) {
             resumeAfter = player.playWhenReady
             player.playWhenReady = false
             frames?.exact()
         }
-        scrub = if (duration > 0) (ms.toFloat() / duration).coerceIn(0f, 1f) else 0f
-        val now = System.currentTimeMillis()
-        if (now - lastSeek > 45) { player.seekTo(ms); lastSeek = now }
     }
-    fun scrubEnd() {
-        if (scrub >= 0f && duration > 0) player.seekTo((scrub * duration).toLong())
+    fun showScrub(ms: Long) {
+        scrub = if (duration > 0) (ms.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    }
+    fun endScrub() {
         scrub = -1f
         if (resumeAfter) player.playWhenReady = true
         resumeAfter = false
     }
+    fun scrubTo(ms: Long) {
+        beginScrub()
+        showScrub(ms)
+        seeker.to(ms)
+    }
+    fun scrubEnd() {
+        if (scrub >= 0f && duration > 0) seeker.to((scrub * duration).toLong())
+        endScrub()
+    }
     fun step(by: Int) {
         player.playWhenReady = false
         frames?.exact()
-        val from = player.currentPosition
-        player.seekTo(frames?.step(from, by, duration) ?: (from + by * 33L).coerceIn(0L, duration.coerceAtLeast(0L)))
+        if (strip != null) strip.step(by)
+        else player.seekTo((player.currentPosition + by * 33L).coerceIn(0L, duration.coerceAtLeast(0L)))
     }
     LaunchedEffect(player) {
         while (true) {
@@ -1226,15 +1246,18 @@ private fun VideoControls(
                     .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
-            if (frames != null && duration > 0) {
+            if (strip != null && duration > 0) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp, start = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!playing) {
                         IconButton(onClick = { step(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous frame", tint = Color.White) }
                     }
                     FrameStrip(
-                        frames, duration,
-                        positionMs = if (scrub >= 0) (scrub * duration).toLong() else position,
-                        onScrub = { scrubTo(it) }, onScrubEnd = { scrubEnd() },
+                        strip, duration,
+                        position = { if (scrub >= 0f) (scrub * duration).toLong() else player.currentPosition },
+                        playing = { player.playWhenReady && player.playbackState != Player.STATE_ENDED },
+                        seek = { seeker.to(it) },
+                        scrubbing = { show -> if (show != null) { beginScrub(); showScrub(show) } else endScrub() },
+                        haptics = vm.settings.haptics,
                         modifier = Modifier.weight(1f),
                     )
                     if (!playing) {

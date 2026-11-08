@@ -349,11 +349,23 @@ class GifPlayer(
 
     override val aspect: Float get() = if (size.width > 0 && size.height > 0) size.width.toFloat() / size.height else 1f
 
+    override val frameUs: Double
+        get() = starts.size.let { n -> if (n > 0 && lengthMs > 0) lengthMs * 1000.0 / n else 100_000.0 }
+
+    // Drawing a GIF frame is instant, so scrubbing can seek as often as it likes.
+    override val instantSeek: Boolean get() = true
+
     override fun step(positionMs: Long, frames: Int, durationMs: Long): Long {
         val s = starts
         if (s.isEmpty()) return positionMs
         return s[(frameAt(positionMs) + frames).coerceIn(0, s.size - 1)]
     }
+
+    // All of a GIF's frames are known as soon as it's open.
+    override suspend fun frameTimes(aroundMs: Long, spanMs: Long): LongArray = LongArray(starts.size) { starts[it] * 1000 }
+
+    // A GIF shows the frame that started at or before the position, so seek right to its start.
+    override fun seekMsFor(startUs: Long, previousStartUs: Long?): Long = startUs / 1000
 
     override suspend fun pictures(timesMs: List<Long>, px: Int, onPicture: suspend (Int, Bitmap) -> Unit) {
         val data = bytes ?: return
