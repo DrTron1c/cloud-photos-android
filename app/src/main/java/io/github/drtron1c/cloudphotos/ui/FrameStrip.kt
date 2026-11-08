@@ -134,8 +134,11 @@ class StripState(val source: FrameSource, private val scope: CoroutineScope) {
     val canZoom: Boolean get() = StripScale.canZoom(overviewMsPerPx, frameMsPerPx)
     fun msPerPx(z: Float = zoom.value): Double = StripScale.msPerPx(if (canZoom) z else 0f, overviewMsPerPx, frameMsPerPx)
 
-    /** Busy moving (so the strip redraws every frame). */
-    internal val moving: Boolean get() = touching || anim?.isActive == true || zoom.isRunning || playing()
+    /**
+     * Gliding, zooming or playing, so the strip follows every frame. (A finger moves it directly, so
+     * touching alone needs nothing per frame — and asking for frames forever would keep the app busy.)
+     */
+    internal val moving: Boolean get() = anim?.isActive == true || zoom.isRunning || playing()
 
     internal fun setDuration(ms: Long) {
         if (ms <= 0 || ms == durationMs) return

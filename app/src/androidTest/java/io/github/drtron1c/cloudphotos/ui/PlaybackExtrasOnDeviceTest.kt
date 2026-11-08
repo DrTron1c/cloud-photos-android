@@ -179,7 +179,7 @@ class PlaybackExtrasOnDeviceTest {
             got += "$i:${if (pts == times[i]) "ok" else "got $pts want ${times[i]}"}"
         }
         // And stepping goes one frame at a time, both ways.
-        val tl = FrameTimeline(2_000_000, frames.frameUs, times)
+        val tl = FrameTimeline(2_000_000, rule.runOnUiThread<Double> { frames.frameUs }, times)
         var s = times[20]
         repeat(6) {
             val next = tl.step(s, 1)
