@@ -114,4 +114,12 @@ class FrameTimelineTest {
         assertEquals("1:05.50", preciseTime(65_500))
         assertEquals("1:00:00.01", preciseTime(3_600_010))
     }
+
+    @Test
+    fun zoomedOutTheStripIsAboutTwoSecondsASlot() {
+        // 10 s: 5 slots of 2 s. 3 s: at least 4 slots. 10 min: at most 40 slots (15 s each).
+        assertEquals(2000.0 / 100, StripScale.overviewMsPerPx(10_000.0, 100f), 1e-9)
+        assertEquals(3000.0 / (4 * 100), StripScale.overviewMsPerPx(3000.0, 100f), 1e-9)
+        assertEquals(600_000.0 / (40 * 100), StripScale.overviewMsPerPx(600_000.0, 100f), 1e-9)
+    }
 }

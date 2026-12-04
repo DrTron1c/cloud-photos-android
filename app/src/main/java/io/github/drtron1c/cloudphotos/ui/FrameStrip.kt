@@ -43,12 +43,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -79,7 +81,13 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /** Keeping a finger still this long on the strip zooms in to single frames. */
-private const val HOLD_MS = 260L
+private const val HOLD_MS = 220L
+
+/** How long the strip stays zoomed in to single frames after you let go. */
+private const val ZOOM_HOLD_MS = 2500L
+
+/** How far (in frames) the playhead must go past the line into the next frame before it changes. */
+private const val HYSTERESIS = 0.2
 
 /**
  * Where the frame strip is: the time under its playhead, how far it's zoomed in, which frames the
@@ -128,7 +136,8 @@ class StripState(val source: FrameSource, private val scope: CoroutineScope) {
     private var loading: Job? = null
     private var loadedAt = Float.NaN
 
-    private val overviewMsPerPx: Double get() = durationMs.toDouble() / widthPx.coerceAtLeast(1f)
+    // Like iPhone's strip: its length follows the video's (about 2 s per frame), not squeezed into the screen.
+    private val overviewMsPerPx: Double get() = StripScale.overviewMsPerPx(durationMs.toDouble(), slotPx)
     private val frameMsPerPx: Double get() = timeline.frameUs / 1000.0 / slotPx.coerceAtLeast(1f)
     /** Whether zooming in gives frames more room than the whole-video view (short GIFs already have it). */
     val canZoom: Boolean get() = StripScale.canZoom(overviewMsPerPx, frameMsPerPx)
@@ -199,7 +208,14 @@ class StripState(val source: FrameSource, private val scope: CoroutineScope) {
 
     private fun moveTo(ms: Float) {
         curMs = ms.coerceIn(0f, durationMs.toFloat())
-        val s = timeline.startAt((curMs * 1000).toLong())
+        val t = (curMs * 1000).toLong()
+        val s = timeline.startAt(t)
+        if (s != frameUs && zoom.value > 0.5f) {
+            // Single frames: move on only once the playhead is a little way into the next frame, so a
+            // finger resting on the line between two frames never flickers between them.
+            val h = (timeline.frameUs * HYSTERESIS).toLong()
+            if (timeline.startAt(if (s > frameUs) t - h else t + h) == frameUs) return
+        }
         if (s != frameUs) {
             frameUs = s
             seekFrame(s)
@@ -224,12 +240,13 @@ class StripState(val source: FrameSource, private val scope: CoroutineScope) {
         }
     }
 
+    /** After letting go: the time fades, and the strip stays zoomed in a while, so you can carry on frame by frame. */
     private fun afterwards() {
         later?.cancel()
         later = scope.launch {
             delay(900)
             showTime = false
-            delay(500)
+            delay(ZOOM_HOLD_MS - 900)
             zoomTo(0f)
         }
     }
@@ -274,10 +291,6 @@ class StripState(val source: FrameSource, private val scope: CoroutineScope) {
         feel(true)
     }
 
-    internal fun zoomOut() {
-        if (zoomTarget > 0f) zoomTo(0f)
-    }
-
     private fun zoomTo(z: Float) {
         zoomTarget = z
         scope.launch { zoom.animateTo(z, spring(dampingRatio = 0.86f, stiffness = 320f)) }
@@ -316,8 +329,9 @@ fun rememberStripState(source: FrameSource): StripState {
  * The strip of frames above a video's (or GIF's) progress bar, like iPhone's: the frames slide
  * under a playhead that stays in the middle. Drag and the video moves with your finger, frame by
  * frame. Hold still, or move slowly, and the strip zooms in around the playhead until every frame
- * has its own slot — with a light tick as each one passes — so going one frame at a time is easy;
- * a quick swipe zooms back out. A tap goes to that spot. While you scrub, the exact time shows
+ * has its own slot — with a light tick as each one passes — so going one frame at a time is easy.
+ * It stays zoomed in until a moment after you let go, so a quick move only ever goes a few frames.
+ * A tap goes to that spot. While you scrub, the exact time shows
  * above the playhead.
  */
 @Composable
@@ -337,7 +351,8 @@ fun FrameStrip(
     val stripH = 44.dp
     val zoomH = 54.dp
     val aspect = state.source.aspect.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.45f, 2.4f) ?: (16f / 9f)
-    val slot = with(density) { (stripH.toPx() * aspect).coerceIn(30.dp.toPx(), 58.dp.toPx()) }
+    // A frame's slot: wide enough to step one frame at a time without overshooting.
+    val slot = with(density) { (stripH.toPx() * aspect).coerceIn(44.dp.toPx(), 64.dp.toPx()) }
     val picPx = with(density) { zoomH.roundToPx() }
     SideEffect {
         state.position = position
@@ -389,8 +404,7 @@ fun FrameStrip(
             .pointerInput(state) {
                 val slop = viewConfiguration.touchSlop
                 val still = 4.dp.toPx()
-                val slow = 90.dp.toPx() // px a second
-                val fast = 650.dp.toPx()
+                val slow = 110.dp.toPx() // px a second
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
@@ -447,9 +461,11 @@ fun FrameStrip(
                             xs.addLast(c.position.x)
                             while (times.size > 2 && now - times.first() > 160) { times.removeFirst(); xs.removeFirst() }
                             val span = now - times.first()
+                            // Once in single frames it stays there until you let go — a quick move then
+                            // only goes a few frames, never seconds.
                             if (moved && span >= 100) {
                                 val v = abs(c.position.x - xs.first()) / span * 1000f
-                                if (v < slow) state.zoomIn() else if (v > fast) state.zoomOut()
+                                if (v < slow) state.zoomIn()
                             }
                         }
                     } finally {
@@ -493,30 +509,24 @@ private fun DrawScope.drawStrip(state: StripState, images: WeakHashMap<Bitmap, I
     val key = state.source.key
     fun xOf(ms: Double) = (w / 2 + (ms - cur) / mpp).toFloat()
 
-    // The video's length.
-    val vx0 = xOf(0.0).coerceAtLeast(0f)
-    val vx1 = xOf(dur).coerceAtMost(w)
-    if (vx1 > vx0) drawRoundRect(Color.White.copy(alpha = 0.12f), Offset(vx0, top), Size(vx1 - vx0, h), CornerRadius(6.dp.toPx()))
-    val gap = (if (level == 0) 1.dp.toPx() + 1.dp.toPx() * z else 1.dp.toPx())
-
-    fun picture(ms: Long): Bitmap? {
-        FrameCache.get(key, ms, picPx)?.let { return it }
-        // Not made yet: a nearby frame from a more zoomed-out view.
-        for (l in level + 1..level + 12) {
-            val period = frameMs * (1L shl l.coerceAtMost(40))
-            val k = floor(ms / period)
-            FrameCache.get(key, (k * period).roundToLong(), picPx)?.let { return it }
-        }
-        return null
-    }
+    // The video's length: one strip with rounded ends; the frames sit flush inside it.
+    val vx0 = xOf(0.0)
+    val vx1 = xOf(dur)
+    if (vx1 <= 0f || vx0 >= w) return drawPlayhead(h)
+    val radius = 5.dp.toPx()
+    val outline = Path().apply { addRoundRect(RoundRect(vx0, top, vx1, top + h, CornerRadius(radius))) }
+    // Single frames get a hairline between them, so each frame is its own picture.
+    val gap = if (level == 0) 1f * z else 0f
 
     fun tile(x0: Float, x1: Float, ms: Long) {
         val l = x0 + gap / 2
         val r = x1 - gap / 2
         if (r - l < 1f || r < 0f || l > w) return
-        val pic = picture(ms)
+        // Only ever the exact frame for this slot (never a nearby one standing in): until it's
+        // read, the slot stays plain.
+        val pic = FrameCache.get(key, ms, picPx)
         if (pic == null || pic.isRecycled) {
-            drawRect(Color.Black.copy(alpha = 0.3f), Offset(l, top), Size(r - l, h))
+            drawRect(Color(0xFF2C2C2E), Offset(l, top), Size(r - l, h))
             return
         }
         val img = images.getOrPut(pic) { pic.asImageBitmap() }
@@ -539,39 +549,32 @@ private fun DrawScope.drawStrip(state: StripState, images: WeakHashMap<Bitmap, I
 
     val t0 = max(0.0, cur - w / 2 * mpp)
     val t1 = min(dur, cur + w / 2 * mpp)
-    if (level == 0) {
-        // Every frame its own slot.
-        for (s in tl.framesIn((t0 * 1000).toLong(), (t1 * 1000).toLong() + 1, 400)) {
-            tile(xOf(s / 1000.0), xOf(min(dur, tl.endOf(s) / 1000.0)), (s + 500) / 1000)
-        }
-        // The frame showing gets a white outline as you zoom in.
-        if (z > 0.05f) {
-            val s = state.frameUs
-            val l = xOf(s / 1000.0) + gap / 2
-            val r = xOf(min(dur, tl.endOf(s) / 1000.0)) - gap / 2
-            if (r - l > 2f) {
-                val sw = 2.dp.toPx()
-                drawRoundRect(
-                    Color.White.copy(alpha = z),
-                    Offset(l + sw / 2, top + sw / 2), Size(r - l - sw, h - sw),
-                    CornerRadius(3.dp.toPx()), style = Stroke(sw),
-                )
+    clipPath(outline) {
+        if (level == 0) {
+            // Every frame its own slot, each showing exactly that frame.
+            for (s in tl.framesIn((t0 * 1000).toLong(), (t1 * 1000).toLong() + 1, 400)) {
+                tile(xOf(s / 1000.0), xOf(min(dur, tl.endOf(s) / 1000.0)), (s + 500) / 1000)
+            }
+        } else {
+            val period = frameMs * (1L shl level.coerceAtMost(40))
+            var k = floor(t0 / period).toLong()
+            while (k * period < t1) {
+                tile(xOf(k * period), xOf(min(dur, (k + 1) * period)), (k * period).roundToLong())
+                k++
             }
         }
-    } else {
-        val period = frameMs * (1L shl level.coerceAtMost(40))
-        var k = floor(t0 / period).toLong()
-        while (k * period < t1) {
-            tile(xOf(k * period), xOf(min(dur, (k + 1) * period)), (k * period).roundToLong())
-            k++
-        }
     }
+    drawPlayhead(h)
+}
 
-    // The playhead, always in the middle.
-    val px = w / 2
+/** The playhead: a white line with rounded ends, a little taller than the strip, always in the middle. */
+private fun DrawScope.drawPlayhead(stripHeight: Float) {
+    val px = size.width / 2
     val pw = 3.dp.toPx()
-    drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(px - pw / 2 - 1.dp.toPx(), 0f), Size(pw + 2.dp.toPx(), size.height), CornerRadius(pw))
-    drawRoundRect(Color.White, Offset(px - pw / 2, 0f), Size(pw, size.height), CornerRadius(pw / 2))
+    val ph = min(size.height, stripHeight + 8.dp.toPx())
+    val y = (size.height - ph) / 2
+    drawRoundRect(Color.Black.copy(alpha = 0.3f), Offset(px - pw / 2 - 1.dp.toPx(), y - 1.dp.toPx()), Size(pw + 2.dp.toPx(), ph + 2.dp.toPx()), CornerRadius(pw))
+    drawRoundRect(Color.White, Offset(px - pw / 2, y), Size(pw, ph), CornerRadius(pw / 2))
 }
 
 /**

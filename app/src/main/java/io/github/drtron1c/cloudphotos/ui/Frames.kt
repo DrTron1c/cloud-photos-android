@@ -14,6 +14,8 @@ import io.github.drtron1c.cloudphotos.photos.MediaCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -125,42 +127,56 @@ class VideoFrames(
         }
     }
 
-    // One frame reader kept open while the strip is in use (opening one per batch was slow).
-    private val readerLock = Mutex()
-    private var reader: MediaMetadataRetriever? = null
+    // Two frame readers kept open while the strip is in use (opening one per batch was slow), each
+    // working through every other picture, so the strip fills about twice as fast.
+    private val lanes = 2
+    private val readerLocks = Array(lanes) { Mutex() }
+    private val readers = arrayOfNulls<MediaMetadataRetriever>(lanes)
     private val closer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    override suspend fun pictures(timesMs: List<Long>, px: Int, onPicture: suspend (Int, Bitmap) -> Unit) = withContext(Dispatchers.IO) {
-        readerLock.withLock {
-            try {
-                val r = reader ?: MediaMetadataRetriever().also { m ->
-                    if (uri.scheme == "file") m.setDataSource(uri.path) else m.setDataSource(cache.mediaDataSource(uri, cacheKey, sizeBytes))
-                    reader = m
-                }
-                val box = px * 2
-                for (i in timesMs.indices) {
-                    ensureActive()
-                    // OPTION_CLOSEST: the exact frame at that moment, not the nearest keyframe (which made
-                    // neighbouring pictures repeat).
-                    val b = runCatching { r.getScaledFrameAtTime(timesMs[i] * 1000, MediaMetadataRetriever.OPTION_CLOSEST, box, box) }.getOrNull()
-                        ?: runCatching { r.getScaledFrameAtTime(timesMs[i] * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, box, box) }.getOrNull()
-                        ?: continue
-                    onPicture(i, b.scaledTo(px))
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                runCatching { reader?.release() }
-                reader = null
-            }
+    private fun readerFor(lane: Int): MediaMetadataRetriever =
+        readers[lane] ?: MediaMetadataRetriever().also { m ->
+            if (uri.scheme == "file") m.setDataSource(uri.path) else m.setDataSource(cache.mediaDataSource(uri, cacheKey, sizeBytes))
+            readers[lane] = m
         }
+
+    override suspend fun pictures(timesMs: List<Long>, px: Int, onPicture: suspend (Int, Bitmap) -> Unit) = coroutineScope {
+        val used = if (timesMs.size >= 4) lanes else 1
+        (0 until used).map { lane ->
+            launch(Dispatchers.IO) {
+                readerLocks[lane].withLock {
+                    try {
+                        val r = readerFor(lane)
+                        val box = px * 2
+                        for (i in timesMs.indices) {
+                            if (i % used != lane) continue
+                            ensureActive()
+                            // OPTION_CLOSEST: exactly the frame at that moment. Never the nearest keyframe
+                            // instead — that put the same picture in several slots, so the strip didn't show
+                            // each frame. If a frame can't be read, its slot stays plain.
+                            val b = runCatching { r.getScaledFrameAtTime(timesMs[i] * 1000, MediaMetadataRetriever.OPTION_CLOSEST, box, box) }.getOrNull()
+                                ?: runCatching { r.getFrameAtTime(timesMs[i] * 1000, MediaMetadataRetriever.OPTION_CLOSEST) }.getOrNull()
+                                ?: continue
+                            onPicture(i, b.scaledTo(px))
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        runCatching { readers[lane]?.release() }
+                        readers[lane] = null
+                    }
+                }
+            }
+        }.joinAll()
     }
 
     override fun close() {
         closer.launch {
-            readerLock.withLock {
-                runCatching { reader?.release() }
-                reader = null
+            for (lane in 0 until lanes) {
+                readerLocks[lane].withLock {
+                    runCatching { readers[lane]?.release() }
+                    readers[lane] = null
+                }
             }
         }
     }

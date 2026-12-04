@@ -120,6 +120,17 @@ object StripScale {
         return exp(ln(overview) + (ln(frame) - ln(overview)) * zz)
     }
 
+    /**
+     * Zoomed out, the strip's length follows the video's, like iPhone's: a slot of [slotPx] stands
+     * for about 2 s, with at least 4 slots (short clips) and at most 40 (long videos, which then
+     * scroll), so long videos aren't crammed into one screen width where a twitch moves seconds.
+     */
+    fun overviewMsPerPx(durationMs: Double, slotPx: Float): Double {
+        if (durationMs <= 0 || slotPx <= 0) return 1.0
+        val slots = (durationMs / 2000.0).coerceIn(4.0, 40.0)
+        return durationMs / (slots * slotPx)
+    }
+
     /** Whether zooming in gives frames more room than the whole-video view already does. */
     fun canZoom(overview: Double, frame: Double) = frame < overview * 0.85
 

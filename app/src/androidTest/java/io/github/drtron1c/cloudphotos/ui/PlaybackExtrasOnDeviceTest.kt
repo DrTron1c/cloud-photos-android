@@ -199,6 +199,89 @@ class PlaybackExtrasOnDeviceTest {
         assertTrue("every seek showed its exact frame: $got", got.all { it.endsWith(":ok") })
     }
 
+    /** A test video from the test's assets (B-frames and an edit list, like iPhone videos; each frame shows its number in bars). */
+    private fun asset(name: String): File {
+        val f = File(ctx.cacheDir, name)
+        InstrumentationRegistry.getInstrumentation().context.assets.open(name).use { i -> f.outputStream().use { i.copyTo(it) } }
+        return f
+    }
+
+    /** The frame number drawn as 8 black / white bars (most significant bit on the left). */
+    private fun barsNumber(w: Int, h: Int, luma: (Int, Int) -> Int): Int {
+        var n = 0
+        val y = (h * 0.6f).toInt()
+        for (b in 0 until 8) n = (n shl 1) or (if (luma(((b + 0.5f) * w / 8).toInt(), y) > 128) 1 else 0)
+        return n
+    }
+
+    private fun barsNumber(b: Bitmap): Int = barsNumber(b.width, b.height) { x, y ->
+        val c = b.getPixel(x, y)
+        (android.graphics.Color.red(c) + android.graphics.Color.green(c) + android.graphics.Color.blue(c)) / 3
+    }
+
+    @Test
+    fun theStripAndThePlayerShowExactlyTheFrameAskedFor() {
+        val problems = ArrayList<String>()
+        for (name in listOf("bframes-hevc.mov", "bframes-avc.mp4")) {
+            val f = asset(name)
+            val cache = MediaCache(ctx, settings("test-accuracy"), OkHttpClient(), "media-test-accuracy")
+            val shown = AtomicLong(-1)
+            val number = java.util.concurrent.atomic.AtomicInteger(-1)
+            val images = java.util.concurrent.atomic.AtomicInteger(0)
+            // The player draws into a reader we can look at, so we see the very frame it shows.
+            val reader = ImageReader.newInstance(320, 192, ImageFormat.YUV_420_888, 3)
+            reader.setOnImageAvailableListener({ r ->
+                runCatching {
+                    r.acquireLatestImage()?.use { img ->
+                        val y = img.planes[0]
+                        val buf = y.buffer
+                        number.set(barsNumber(img.width, img.height) { x, yy -> buf.get(yy * y.rowStride + x * y.pixelStride).toInt() and 0xFF })
+                        images.incrementAndGet()
+                    }
+                }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+            lateinit var player: ExoPlayer
+            lateinit var frames: VideoFrames
+            rule.runOnUiThread {
+                player = ExoPlayer.Builder(ctx).build()
+                player.setVideoSurface(reader.surface)
+                player.setVideoFrameMetadataListener { pts, _, _, _ -> shown.set(pts) }
+                player.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
+                player.prepare()
+                frames = VideoFrames(player, Uri.fromFile(f), "accuracy-$name", f.length(), cache)
+                frames.exact()
+            }
+            val times = runBlocking { frames.frameTimes(1500, 2500) }
+            Log.i(tag, "ACCURACY $name: ${times.size} frames ${times.take(4)} … ${times.takeLast(2)}")
+            if (times.size != 90) problems += "$name: read ${times.size} frame times, not 90"
+
+            // 1) The strip: every frame's slot shows that very frame.
+            val pics = arrayOfNulls<Bitmap>(times.size)
+            runBlocking { frames.pictures(times.map { (it + 500) / 1000 }, 64) { i, b -> pics[i] = b } }
+            val wrongPics = times.indices.filter { k -> pics[k]?.let { barsNumber(it) } != k }
+            if (wrongPics.isNotEmpty()) problems += "$name: strip pictures wrong for frames $wrongPics (read ${wrongPics.take(6).map { pics[it]?.let { b -> barsNumber(b) } }})"
+
+            // 2) The video: seeking for a frame shows exactly that frame.
+            val until = System.currentTimeMillis() + 10_000
+            while (rule.runOnUiThread<Int> { player.playbackState } != Player.STATE_READY && System.currentTimeMillis() < until) Thread.sleep(50)
+            for (k in listOf(0, 1, 2, 3, 4, 5, 10, 29, 30, 31, 44, 45, 46, 59, 60, 61, 87, 88, 89)) {
+                if (k >= times.size) continue
+                shown.set(-1)
+                number.set(-1)
+                rule.runOnUiThread { player.seekTo(frames.seekMsFor(times[k], times.getOrNull(k - 1))) }
+                val end = System.currentTimeMillis() + 4000
+                while ((shown.get() < 0 || (images.get() > 0 && number.get() < 0)) && System.currentTimeMillis() < end) Thread.sleep(10)
+                if (shown.get() != times[k]) problems += "$name frame $k: player showed the frame at ${shown.get()} µs, not ${times[k]}"
+                if (images.get() > 0 && number.get() != k) problems += "$name frame $k: player's picture is frame ${number.get()}"
+            }
+            Log.i(tag, "ACCURACY $name: ${images.get()} player pictures looked at")
+            rule.runOnUiThread { player.release() }
+            reader.close()
+        }
+        Log.i(tag, "ACCURACY problems: $problems")
+        assertTrue("every slot and every seek shows exactly its frame: $problems", problems.isEmpty())
+    }
+
     /** 300 frames of 33 ms, each drawn in its own shade, seeking instantly. */
     private class FakeFrames : FrameSource {
         override val key = "fake-strip"
@@ -259,18 +342,25 @@ class PlaybackExtrasOnDeviceTest {
         assertEquals("stays zoomed in while moving slowly", 1f, state.zoomTarget)
         assertEquals("one frame per slot, each one shown", listOf(91L, 92L, 93L, 94L, 95L).map { it * 33 }, seeks.toList())
         rule.onNodeWithText("0:03.13").assertExists()
+        // A quick flick while in single frames stays in single frames: two slots go two frames, never seconds.
+        rule.onNodeWithTag("strip").performTouchInput { moveBy(Offset(-slot * 2, 0f), delayMillis = 16) }
+        rule.mainClock.advanceTimeBy(50)
+        rule.waitForIdle()
+        Log.i(tag, "STRIPZOOM flick: zoom ${state.zoomTarget}, frame ${state.frameUs}")
+        assertEquals("still in single frames after a quick move", 1f, state.zoomTarget)
+        assertEquals("two slots, two frames", 97 * 33_000L, state.frameUs)
         // Let go: it settles on the frame, then zooms back out.
         rule.onNodeWithTag("strip").performTouchInput { up() }
         rule.mainClock.advanceTimeBy(2500)
         Thread.sleep(1600)
         rule.mainClock.advanceTimeBy(800)
         rule.waitForIdle()
-        assertEquals(95 * 33_000L, state.frameUs)
+        assertEquals(97 * 33_000L, state.frameUs)
         assertEquals("zooms back out", 0f, state.zoom.value, 0.02f)
         // The frame buttons step exactly one frame.
         rule.runOnUiThread { state.step(-1) }
         rule.mainClock.advanceTimeBy(400)
-        assertEquals(94 * 33L, seeks.last())
+        assertEquals(96 * 33L, seeks.last())
         // A quick swipe moves a long way, zoomed out.
         val before = state.curMs
         rule.onNodeWithTag("strip").performTouchInput {
