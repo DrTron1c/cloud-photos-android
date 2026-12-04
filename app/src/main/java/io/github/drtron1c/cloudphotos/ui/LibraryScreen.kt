@@ -275,14 +275,15 @@ private fun ViewSwitcher(selected: String, onSelect: (String) -> Unit, modifier:
             Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for ((key, title) in VIEWS) {
                     val on = key == selected
+                    // iOS 26's segmented control: the chosen one sits in a brighter bubble, same colour text.
                     Text(
                         title,
-                        color = if (on) p.accent else p.label,
+                        color = p.label,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (on) p.accent.copy(alpha = 0.16f) else Color.Transparent)
+                            .background(if (!on) Color.Transparent else if (p.isDark) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.92f))
                             .clickable { onSelect(key) }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     )

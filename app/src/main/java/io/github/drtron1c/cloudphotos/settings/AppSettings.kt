@@ -213,7 +213,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     /** Big screens: a sidebar instead of the tab bar. */
     var sidebar by bool(Keys.SIDEBAR, true)
     /** Big screens: open photos next to the grid instead of over it. */
-    var splitViewer by bool(Keys.SPLIT_VIEWER, true)
+    /** Photos open beside the grid on big screens. Off by default: iPad's Photos opens them full screen. */
+    var splitViewer by bool(Keys.SPLIT_VIEWER, false)
     /** Share HEIC photos as JPEG ("Most Compatible"). */
     var shareCompatible by bool(Keys.SHARE_COMPATIBLE, false)
 

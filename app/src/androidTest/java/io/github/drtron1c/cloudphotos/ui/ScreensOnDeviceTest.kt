@@ -179,7 +179,17 @@ class ScreensOnDeviceTest {
             }
         }
         val until = System.currentTimeMillis() + 60_000
-        while (!vm.indexMatchesLibrary && System.currentTimeMillis() < until) Thread.sleep(200)
+        var nudged = false
+        while (!vm.indexMatchesLibrary && System.currentTimeMillis() < until) {
+            Thread.sleep(500)
+            val n = vm.list(AlbumSpec.LIBRARY).count
+            android.util.Log.i("SCREENS", "index ready=${vm.index.ready} building=${vm.index.building} entries=${vm.index.entries.size} progress=${vm.index.progress} error=${vm.index.error} library=$n")
+            if (!nudged && n > 0 && !vm.index.building && System.currentTimeMillis() > until - 50_000) {
+                nudged = true
+                ui { vm.index.sync(n) }
+            }
+        }
+        android.util.Log.i("SCREENS", "matches=${vm.indexMatchesLibrary} entries=${vm.index.entries.size}")
 
         for (mode in listOf("light", "dark")) {
             ui { s.themeMode = mode; s.libraryView = "all"; vm.goHome(Tab.Library) }

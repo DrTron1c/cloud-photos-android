@@ -324,7 +324,7 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         item {

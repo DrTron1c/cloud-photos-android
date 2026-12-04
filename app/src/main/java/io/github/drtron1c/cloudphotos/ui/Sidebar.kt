@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -77,10 +78,18 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
     val albums = remember(vm.userAlbums) { vm.userAlbums.map { AlbumSpec.user(it.recordName, it.title) } }
     val shared = remember(vm.sharedAlbums) { vm.sharedAlbums.map { AlbumSpec.shared(it) } }
 
-    Box(modifier.background(if (p.isDark) Color(0xFF111113) else Color(0xFFF2F2F7))) {
+    // iPadOS 26: the sidebar floats — a rounded panel inset from the screen's edges, with a soft shadow.
+    val panel = if (p.isDark) Color(0xFF1C1C1E) else Color(0xFFF5F5F7)
+    Box(
+        modifier
+            .padding(start = 8.dp, top = top + 6.dp, bottom = bottom + 8.dp, end = 4.dp)
+            .shadow(10.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .clip(RoundedCornerShape(26.dp))
+            .background(panel),
+    ) {
         LazyColumn(
             Modifier.fillMaxHeight().fillMaxWidth(),
-            contentPadding = PaddingValues(top = top + 10.dp, bottom = bottom + 16.dp, start = 10.dp, end = 10.dp),
+            contentPadding = PaddingValues(top = 14.dp, bottom = 16.dp, start = 10.dp, end = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item {
@@ -130,10 +139,6 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
                 }
             }
         }
-        HorizontalDivider(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(0.5.dp),
-            color = p.separator,
-        )
     }
 }
 

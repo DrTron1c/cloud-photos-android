@@ -164,6 +164,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.outlined.Tune
 
 /** How far photos and videos zoom (× the fitted size). Full-resolution detail is loaded as you go in. */
 const val MAX_ZOOM = 16f
@@ -504,36 +506,34 @@ fun ViewerScreen(
             enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { -it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            GlassSurface(
-                if (glassOn) Modifier.padding(top = statusTop + 6.dp, start = 10.dp, end = 10.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
-                cornerRadius = if (glassOn) 26.dp else 0.dp,
-                elevation = if (glassOn) 8.dp else 0.dp,
-            ) {
-            Column(Modifier.fillMaxWidth().padding(top = if (glassOn) 0.dp else statusTop)) {
+            Column(Modifier.fillMaxWidth().padding(top = statusTop + 6.dp, start = 12.dp, end = 12.dp)) {
+                // iOS 26: the controls float in their own glass — back on its own on the left, the
+                // rest grouped on the right — with the date and time between them.
                 Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", tint = p.accent)
+                    GlassSurface(Modifier.size(48.dp), cornerRadius = null, elevation = 6.dp) {
+                        IconButton(onClick = onClose, modifier = Modifier.align(Alignment.Center)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", tint = p.label, modifier = Modifier.padding(start = 6.dp))
+                        }
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(formatDay(current?.date ?: 0), color = p.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         Text(formatTime(current?.date ?: 0), color = p.secondaryLabel, fontSize = 12.sp)
                     }
+                    GlassSurface(Modifier.height(48.dp), cornerRadius = null, elevation = 6.dp) {
+                    Row(Modifier.fillMaxHeight().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (current != null && current.latitude != null && current.longitude != null) {
                         IconButton(onClick = { mapFor = current }) {
-                            Icon(Icons.Outlined.Public, "Show on map", tint = p.accent)
+                            Icon(Icons.Outlined.Public, "Show on map", tint = p.label)
                         }
                     }
                     if (current != null && !current.isVideo && vm.settings.aiText) {
                         IconButton(onClick = { readText(current) }) {
-                            Icon(Icons.Outlined.TextFields, "Text in photo", tint = p.accent)
+                            Icon(Icons.Outlined.TextFields, "Text in photo", tint = p.label)
                         }
-                    }
-                    if (current != null && !current.isVideo && editable) {
-                        TextButton(onClick = { vm.open(Route.Editor(list.key, pager.currentPage)) }) { Text("Edit", fontSize = 16.sp) }
                     }
                     Box {
                         IconButton(onClick = { menu = true }, enabled = current != null) {
-                            Icon(Icons.Outlined.MoreHoriz, "More", tint = p.accent)
+                            Icon(Icons.Outlined.MoreHoriz, "More", tint = p.label)
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (current != null) {
@@ -612,6 +612,8 @@ fun ViewerScreen(
                             }
                         }
                     }
+                    }
+                    }
                 }
                 if (current?.isLive == true) {
                     // iPhone's Live button: shows the effect, and opens Live, Loop, Bounce, Long Exposure, Live Off.
@@ -663,7 +665,6 @@ fun ViewerScreen(
                     )
                 }
             }
-            }
         }
 
         // Bottom toolbar
@@ -672,75 +673,70 @@ fun ViewerScreen(
             enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            GlassBar(navBottom) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val enabled = current != null
-                when {
-                    !online -> {
-                        IconButton(onClick = { showInfo = true }, enabled = enabled) {
-                            Icon(Icons.Outlined.Info, "Info", tint = p.accent)
-                        }
+            val enabled = current != null
+            val share: @Composable () -> Unit = {
+                IconButton(onClick = { current?.let { a -> vm.share(listOf(a)) { context.startActivity(it) } } }, enabled = enabled) {
+                    Icon(Icons.Outlined.Share, "Share", tint = p.label)
+                }
+            }
+            val info: @Composable () -> Unit = {
+                IconButton(onClick = { showInfo = true }, enabled = enabled) {
+                    Icon(Icons.Outlined.Info, "Info", tint = p.label)
+                }
+            }
+            when {
+                !online -> ViewerToolbar(navBottom, null, null) { info() }
+                sharedAlbum != null -> {
+                    val liked = comments?.any { it.isLike && it.byMe } == true && commentsFor == current?.id
+                    LaunchedEffect(current?.id) {
+                        val a = current ?: return@LaunchedEffect
+                        comments = null; commentsFor = a.id
+                        vm.loadComments(sharedAlbum, a) { if (commentsFor == a.id) comments = it }
                     }
-                    sharedAlbum != null -> {
-                        val liked = comments?.any { it.isLike && it.byMe } == true && commentsFor == current?.id
-                        LaunchedEffect(current?.id) {
-                            val a = current ?: return@LaunchedEffect
-                            comments = null; commentsFor = a.id
-                            vm.loadComments(sharedAlbum, a) { if (commentsFor == a.id) comments = it }
-                        }
-                        IconButton(onClick = { current?.let { a -> vm.share(listOf(a)) { context.startActivity(it) } } }, enabled = enabled) {
-                            Icon(Icons.Outlined.Share, "Share", tint = p.accent)
-                        }
+                    ViewerToolbar(navBottom, leading = share, trailing = null) {
                         IconButton(onClick = {
                             val a = current ?: return@IconButton
                             vm.toggleLike(sharedAlbum, a, comments.orEmpty()) { vm.loadComments(sharedAlbum, a) { comments = it } }
                         }, enabled = enabled && comments != null) {
-                            HeartIcon(on = liked, key = current?.id, tint = p.accent, onLabel = "Unlike", offLabel = "Like")
+                            HeartIcon(on = liked, key = current?.id, tint = p.label, onLabel = "Unlike", offLabel = "Like")
                         }
                         val n = comments?.count { !it.isLike } ?: 0
                         TextButton(onClick = { commentsOpen = true }, enabled = enabled) {
-                            Text(if (n > 0) "Comments ($n)" else "Comment", fontSize = 15.sp)
+                            Text(if (n > 0) "Comments ($n)" else "Comment", fontSize = 15.sp, color = p.label)
                         }
-                        IconButton(onClick = { showInfo = true }, enabled = enabled) {
-                            Icon(Icons.Outlined.Info, "Info", tint = p.accent)
+                        info()
+                    }
+                }
+                spec.kind == AlbumKind.Deleted -> ViewerToolbar(navBottom, null, null) {
+                    TextButton(onClick = { current?.let { vm.recover(listOf(it)) } }, enabled = enabled) {
+                        Text("Recover", fontSize = 17.sp)
+                    }
+                    info()
+                }
+                else -> ViewerToolbar(
+                    navBottom,
+                    leading = share,
+                    trailing = if (!editable) null else ({
+                        IconButton(onClick = {
+                            if (s.confirmDelete) confirmDelete = true else current?.let { vm.delete(listOf(it)) }
+                        }, enabled = enabled) {
+                            Icon(Icons.Outlined.Delete, "Delete", tint = p.label)
+                        }
+                    }),
+                ) {
+                    // iOS 18 and 26: Favourite, Info and Edit together in the middle.
+                    if (editable) {
+                        IconButton(onClick = { current?.let { vm.toggleFavorite(it) } }, enabled = enabled) {
+                            HeartIcon(on = current?.isFavorite == true, key = current?.id, tint = p.label)
                         }
                     }
-                    spec.kind == AlbumKind.Deleted -> {
-                        TextButton(onClick = { current?.let { vm.recover(listOf(it)) } }, enabled = enabled) {
-                            Text("Recover", fontSize = 17.sp)
-                        }
-                        IconButton(onClick = { showInfo = true }, enabled = enabled) {
-                            Icon(Icons.Outlined.Info, "Info", tint = p.accent)
-                        }
-                    }
-                    else -> {
-                        IconButton(onClick = { current?.let { a -> vm.share(listOf(a)) { context.startActivity(it) } } }, enabled = enabled) {
-                            Icon(Icons.Outlined.Share, "Share", tint = p.accent)
-                        }
-                        if (editable) {
-                            IconButton(onClick = { current?.let { vm.toggleFavorite(it) } }, enabled = enabled) {
-                                HeartIcon(on = current?.isFavorite == true, key = current?.id, tint = p.accent)
-                            }
-                        }
-                        IconButton(onClick = { showInfo = true }, enabled = enabled) {
-                            Icon(Icons.Outlined.Info, "Info", tint = p.accent)
-                        }
-                        if (editable) {
-                            IconButton(onClick = {
-                                if (s.confirmDelete) confirmDelete = true else current?.let { vm.delete(listOf(it)) }
-                            }, enabled = enabled) {
-                                Icon(Icons.Outlined.Delete, "Delete", tint = p.accent)
-                            }
+                    info()
+                    if (editable && current != null && !current.isVideo) {
+                        IconButton(onClick = { vm.open(Route.Editor(list.key, pager.currentPage)) }) {
+                            Icon(Icons.Outlined.Tune, "Edit", tint = p.label)
                         }
                     }
                 }
-            }
             }
         }
     }
@@ -1073,6 +1069,48 @@ private fun PhotoPage(
             clip?.let { c -> LiveEffectLayer(c, effect) { zoomable.transformedContentBounds } }
         } else if (motion != null && liveTrigger > 0) {
             LivePlayback(vm, motion, liveTrigger)
+        }
+    }
+}
+
+/**
+ * iOS 26's bottom toolbar: a button on its own at each end (Share, Delete) and the rest grouped in
+ * the middle, each in its own glass. Without Liquid Glass: one plain bar.
+ */
+@Composable
+private fun ViewerToolbar(
+    navBottom: Dp,
+    leading: (@Composable () -> Unit)?,
+    trailing: (@Composable () -> Unit)?,
+    middle: @Composable () -> Unit,
+) {
+    if (!LocalGlassEnabled.current) {
+        GlassBar(navBottom) {
+            Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                leading?.invoke()
+                middle()
+                trailing?.invoke()
+            }
+        }
+        return
+    }
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = navBottom + 10.dp)) {
+        if (leading != null) {
+            GlassSurface(Modifier.align(Alignment.CenterStart).size(52.dp), cornerRadius = null, elevation = 8.dp) {
+                Box(Modifier.align(Alignment.Center)) { leading() }
+            }
+        }
+        GlassSurface(Modifier.align(Alignment.Center).height(52.dp), cornerRadius = null, elevation = 8.dp) {
+            Row(
+                Modifier.fillMaxHeight().padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { middle() }
+        }
+        if (trailing != null) {
+            GlassSurface(Modifier.align(Alignment.CenterEnd).size(52.dp), cornerRadius = null, elevation = 8.dp) {
+                Box(Modifier.align(Alignment.Center)) { trailing() }
+            }
         }
     }
 }

@@ -287,7 +287,7 @@ fun AlbumsTab(vm: MainViewModel) {
                         }
                         if (!shut) {
                             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                items(myAlbums, key = { it.key }) { spec -> AlbumTile(vm, vm.list(spec), tile) { vm.openAlbum(spec) } }
+                                items(myAlbums, key = { it.key }) { spec -> AlbumTile(vm, vm.list(spec), tile, title = spec.title) { vm.openAlbum(spec) } }
                                 item { NewAlbumTile(tile) { newAlbum = true } }
                                 if (vm.albumsLoading) {
                                     item {
@@ -474,7 +474,7 @@ private fun CollectionButtonsRow(buttons: List<CollectionAction>, locked: Set<St
             val onClick = b.onClick
             Row(
                 Modifier.staggerIn().width(200.dp).fillMaxHeight().clip(RoundedCornerShape(14.dp)).pressScale()
-                    .clickable(onClick = onClick).background(p.card).padding(horizontal = 14.dp),
+                    .clickable(onClick = onClick).background(if (p.isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(icon, null, tint = p.accent, modifier = Modifier.size(24.dp))
@@ -567,7 +567,7 @@ internal fun SectionHeader(title: String, action: String? = null, onAction: () -
 }
 
 @Composable
-fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, onClick: () -> Unit) {
+fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, title: String = list.spec.title, onClick: () -> Unit) {
     val p = LocalPalette.current
     val count = list.count
     // Cover = newest item, like the iPhone.
@@ -600,7 +600,7 @@ fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, onClick: () -> Unit)
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(list.spec.title, color = p.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = p.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(if (count < 0) " " else "%,d".format(count), color = p.secondaryLabel, fontSize = 14.sp)
     }
 }
@@ -701,7 +701,7 @@ fun AllAlbumsScreen(vm: MainViewModel, onBack: () -> Unit) {
 @Composable
 private fun AlbumTileAdaptive(vm: MainViewModel, list: MediaList, onClick: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        AlbumTile(vm, list, maxWidth, onClick)
+        AlbumTile(vm, list, maxWidth, onClick = onClick)
     }
 }
 
