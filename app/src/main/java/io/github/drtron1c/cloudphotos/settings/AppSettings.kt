@@ -47,6 +47,8 @@ object Keys {
     const val LIBRARY_SORT = "library_sort"
     const val RECENT_SEARCHES = "recent_searches"
     const val PINNED = "pinned_collections"
+    const val LIVE_EFFECTS = "live_effects"
+    const val COPIED_EDITS = "copied_edits"
     const val CUSTOM_NAME = "custom_name"
     const val HIDE_ORIGINAL_ICON = "hide_original_icon"
     const val COMPANION_STATUS = "companion_status"
@@ -138,6 +140,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     var pinnedCollections by str(Keys.PINNED, "favourites,recent_saved,places,videos,screenshots")
     /** Your last searches, newest first, one per line (on this device only). */
     var recentSearches by str(Keys.RECENT_SEARCHES, "")
+    /** Live Photo effects you chose (Loop, Bounce, Long Exposure, Live Off), "id=Effect" per line; on this device only. */
+    var liveEffects by str(Keys.LIVE_EFFECTS, "")
+    /** The look last copied with Copy Edits (filter and Adjust values), for Paste Edits. */
+    var copiedEdits by str(Keys.COPIED_EDITS, "")
 
     var autoplayVideos by bool(Keys.AUTOPLAY, true)
     var loopVideos by bool(Keys.LOOP, false)

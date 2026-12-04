@@ -29,7 +29,9 @@ class ReleaseParserTest {
         assertEquals(23, info.versionCode)
         assertEquals(1234L, info.sizeBytes)
         assertTrue(info.apkUrl.endsWith("CloudPhotos.apk"))
-        assertTrue(info.notes.joinToString { it.title }, info.notes.any { it.title.startsWith("Memories") })
+        // The notes are the newest change-log section's items, whatever that section says.
+        val newest = Changelog.parse(File("src/main/assets/changelog.md").readText()).first().items
+        assertEquals(newest.map { it.title }, info.notes.map { it.title })
         assertTrue(ReleaseParser.isNewer(23, 17))
     }
 

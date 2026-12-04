@@ -3,6 +3,8 @@ package io.github.drtron1c.cloudphotos.ui
 import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
+import coil3.request.allowHardware
+import coil3.toBitmap
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -684,11 +686,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * with on-device AI search on, the words are matched against what's in the pictures.
      */
     fun runSearch(query: String) {
-        var m = SearchQuery.parse(query) ?: return
+        if (query.isBlank()) return
         if (!indexMatchesLibrary) {
             toast("Still organising your library… ${(index.progress * 100).toInt()}%")
             return
         }
+        // Your star ratings ("4 stars" = four or more) and keywords narrow the search first.
+        val (rest, tagIds) = tagFilter(query)
+        if (tagIds != null && rest.isBlank()) {
+            val title = query.trim()
+            idsList("search:" + title.lowercase(), title, tagIds.toList(), "search", keepOrder = false)?.let { openList(it) }
+            return
+        }
+        val original = query.trim()
+        @Suppress("NAME_SHADOWING") val query = rest
+        var m = SearchQuery.parse(query) ?: return
         // A person's name ("Anna beach 2025") narrows the search to their photos.
         var personIds: Set<String>? = null
         var personName: String? = null
@@ -710,7 +722,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        val title = query.trim()
+        if (tagIds != null) personIds = personIds?.intersect(tagIds) ?: tagIds
+        val title = original
         if (personIds != null && !m.hasPhrase) {
             val ids = personIds
             virtualList("search:" + title.lowercase(), title, "search") { it.id in ids && m.matchesFilters(it, zoneId) }?.let { openList(it) }
@@ -1426,6 +1439,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return idsList("person:$id", p.person.name.ifBlank { "Person" }, p.assetIds, "people", keepOrder = false)
     }
 
+    // ---------- Star ratings and keywords (iOS 27), kept on this device only ----------
+
+    private val tagsFile get() = File(getApplication<Application>().filesDir, "tags.json")
+
+    /** Ratings (0–5) and keywords by photo id. */
+    val tags = androidx.compose.runtime.mutableStateMapOf<String, AssetTags>().apply {
+        runCatching {
+            val f = File(getApplication<Application>().filesDir, "tags.json")
+            if (f.exists()) {
+                val o = JSONObject(f.readText())
+                for (id in o.keys()) {
+                    val t = o.getJSONObject(id)
+                    val k = t.optJSONArray("k")
+                    put(id, AssetTags(t.optInt("r"), if (k == null) emptyList() else List(k.length()) { k.getString(it) }))
+                }
+            }
+        }
+    }
+
+    fun tagsOf(id: String): AssetTags = tags[id] ?: AssetTags()
+
+    fun setTags(id: String, t: AssetTags) {
+        if (t.isEmpty) tags.remove(id) else tags[id] = t
+        val snapshot = tags.toMap()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val o = JSONObject()
+                for ((k, v) in snapshot) o.put(k, JSONObject().put("r", v.rating).put("k", JSONArray(v.keywords)))
+                val tmp = File(tagsFile.path + ".tmp")
+                tmp.writeText(o.toString())
+                tmp.renameTo(tagsFile)
+            }
+        }
+    }
+
+    /** Every keyword used, A–Z (for suggestions). */
+    val allKeywords: List<String> get() = tags.values.flatMap { it.keywords }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+
+    /** Takes "N stars" and any of your keywords out of [query]: what's left, and the photos they allow (null = no such words). */
+    fun tagFilter(query: String): Pair<String, Set<String>?> {
+        var q = query
+        var ids: Set<String>? = null
+        Regex("""\b([1-5])\s*(?:★|stars?)(?=\s|$)""", RegexOption.IGNORE_CASE).find(q)?.let { hit ->
+            val n = hit.groupValues[1].toInt()
+            ids = tags.filterValues { it.rating >= n }.keys
+            q = q.removeRange(hit.range)
+        }
+        val lower = q.lowercase()
+        val kw = allKeywords.map { it.lowercase() }
+            .filter { k -> Regex("(^|\\s)" + Regex.escape(k) + "(\\s|$)").containsMatchIn(lower) }
+            .maxByOrNull { it.length }
+        if (kw != null) {
+            val withKw = tags.filterValues { t -> t.keywords.any { it.lowercase() == kw } }.keys
+            ids = ids?.intersect(withKw) ?: withKw
+            q = lower.replaceFirst(kw, " ")
+        }
+        return q.trim() to ids
+    }
+
+    /** Live Photo effects chosen on this device (missing = Live). */
+    val liveEffects = androidx.compose.runtime.mutableStateMapOf<String, LiveEffect>().apply {
+        for (line in settings.liveEffects.lines()) {
+            val id = line.substringBefore('=', "")
+            val e = runCatching { LiveEffect.valueOf(line.substringAfter('=')) }.getOrNull()
+            if (id.isNotEmpty() && e != null && e != LiveEffect.Live) put(id, e)
+        }
+    }
+
+    fun liveEffect(id: String): LiveEffect = liveEffects[id] ?: LiveEffect.Live
+
+    fun setLiveEffect(id: String, effect: LiveEffect) {
+        if (effect == LiveEffect.Live) liveEffects.remove(id) else liveEffects[id] = effect
+        settings.liveEffects = liveEffects.entries.joinToString("\n") { it.key + "=" + it.value.name }
+    }
+
+    /** A Live Photo's motion decoded for Loop, Bounce and Long Exposure (kept in the cache folder). */
+    suspend fun liveClip(motion: Version): LiveClip? =
+        LiveClips.prepare(getApplication<Application>().cacheDir, mediaCache, mediaUri(motion), motion.checksum, motion.size)
+
     /** Receipts, Handwriting, Illustrations, QR Codes, Documents, Identity Documents (on-device; see SmartSearch.utilities). */
     var utilities by mutableStateOf<Map<String, List<String>>>(emptyMap())
         private set
@@ -2030,12 +2122,81 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Render an edit and upload it as a new photo next to the original (iPhone "Save as copy"). */
-    fun saveEdit(asset: Asset, bitmap: Bitmap, crop: FloatArray, matrix: FloatArray, done: () -> Unit) {
+    /** The photo at up to 4096 px, as a plain (software) bitmap the editor can work on. */
+    suspend fun loadForEdit(asset: Asset): Bitmap? {
+        val image = asset.displayImage ?: return null
+        val app = getApplication<Application>()
+        val result = runCatching {
+            imageLoader.execute(
+                coil3.request.ImageRequest.Builder(app)
+                    .data(model(image))
+                    .diskCacheKey(image.checksum)
+                    .size(4096)
+                    .allowHardware(false)
+                    .build()
+            )
+        }.getOrNull()
+        val bmp = (result as? coil3.request.SuccessResult)?.image?.toBitmap() ?: return null
+        return if (bmp.config == Bitmap.Config.HARDWARE) bmp.copy(Bitmap.Config.ARGB_8888, false) else bmp
+    }
+
+    /** Copy Edits / Paste Edits: the look (filter and Adjust values), kept until something else is copied. */
+    var copiedEdits by mutableStateOf(EditRecipe.decode(settings.copiedEdits))
+        private set
+
+    fun copyEdits(r: EditRecipe) {
+        copiedEdits = r
+        settings.copiedEdits = r.encode()
+        toast("Edits copied")
+    }
+
+    /** Paste Edits on photos (each saved as a new photo, like every edit here). */
+    fun pasteEdits(assets: List<Asset>) {
+        val r = copiedEdits ?: return
+        val photos = assets.filter { !it.isVideo && it.displayImage != null }
+        if (photos.isEmpty()) { toast("Edits can only be pasted on photos"); return }
+        viewModelScope.launch {
+            var ok = 0
+            try {
+                for ((i, a) in photos.withIndex()) {
+                    busy = if (photos.size == 1) "Pasting edits…" else "Pasting edits… ${i + 1} of ${photos.size}"
+                    val bmp = loadForEdit(a) ?: continue
+                    val file = withContext(Dispatchers.Default) {
+                        EditRender.render(getApplication<Application>().cacheDir, a, bmp, EditGeometry(), floatArrayOf(0f, 0f, 1f, 1f), r, emptyList())
+                    }
+                    try {
+                        graph.photos.upload(file, "${a.filename.substringBeforeLast('.')}_edit.JPG", a.date)
+                        ok++
+                    } finally {
+                        file.delete()
+                    }
+                }
+                busy = null
+                toast(if (ok == 1) "Saved as a new photo — it'll appear in your library shortly" else "Saved $ok new photos — they'll appear in your library shortly")
+                if (ok > 0) afterUpload(ok)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                busy = null
+                handleError(e)
+            }
+        }
+    }
+
+    fun saveEdit(
+        asset: Asset,
+        bitmap: Bitmap,
+        geometry: EditGeometry,
+        crop: FloatArray,
+        recipe: EditRecipe,
+        strokes: List<MarkStroke>,
+        done: () -> Unit,
+    ) {
         viewModelScope.launch {
             busy = "Saving copy…"
             try {
                 val file = withContext(Dispatchers.Default) {
-                    EditRender.render(getApplication<Application>().cacheDir, asset, bitmap, crop, matrix)
+                    EditRender.render(getApplication<Application>().cacheDir, asset, bitmap, geometry, crop, recipe, strokes)
                 }
                 val base = asset.filename.substringBeforeLast('.')
                 try {

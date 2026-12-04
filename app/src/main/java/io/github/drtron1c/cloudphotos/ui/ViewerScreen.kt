@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.rememberPagerState
@@ -48,6 +49,14 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MotionPhotosOff
 import androidx.compose.material.icons.filled.MotionPhotosOn
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -249,7 +258,7 @@ fun ViewerScreen(
         val a = list[pager.settledPage] ?: return@LaunchedEffect
         if (spec.editable) vm.noteViewed(a)
         if (inSplit) vm.viewingId = a.id
-        if (a.isLive && s.livePhotoAutoplay) liveTrigger++
+        if (a.isLive && s.livePhotoAutoplay && vm.liveEffect(a.id) == LiveEffect.Live) liveTrigger++
     }
     DisposableEffect(inSplit) { onDispose { if (inSplit) vm.viewingId = null } }
 
@@ -260,7 +269,7 @@ fun ViewerScreen(
         vm.readText(a, quiet = quiet, private = isPrivate(a)) { layout ->
             when {
                 layout != null && layout.lines.isNotEmpty() -> textRequest = TextRequest(a.id, layout, point)
-                fromLongPress && a.isLive -> liveTrigger++
+                fromLongPress && a.isLive -> if (vm.liveEffect(a.id) == LiveEffect.Live) liveTrigger++
                 layout != null && !fromLongPress -> vm.toast("No text found in this photo")
             }
         }
@@ -436,6 +445,7 @@ fun ViewerScreen(
                         vm = vm,
                         asset = asset,
                         liveTrigger = if (pager.currentPage == page) liveTrigger else 0,
+                        active = pager.settledPage == page,
                         chrome = showChrome && !dragging,
                         top = statusTop,
                         controlsBottom = navBottom + 56.dp,
@@ -451,7 +461,8 @@ fun ViewerScreen(
                             // otherwise read the text if it isn't yet (or play a Live Photo).
                             when {
                                 vm.canDragOut(context) -> vm.startDragOut(view, asset)
-                                textRequest?.id == asset.id || vm.textLayoutOf(asset.id) != null -> if (asset.isLive) liveTrigger++
+                                textRequest?.id == asset.id || vm.textLayoutOf(asset.id) != null ->
+                                    if (asset.isLive && vm.liveEffect(asset.id) == LiveEffect.Live) liveTrigger++
                                 else -> readText(asset, fromLongPress = true, point = point)
                             }
                         },
@@ -533,6 +544,13 @@ fun ViewerScreen(
                                         onClick = { menu = false; addToAlbum = current },
                                     )
                                 }
+                                if (editable && !current.isVideo && vm.copiedEdits != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Paste Edits") },
+                                        leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
+                                        onClick = { menu = false; vm.pasteEdits(listOf(current)) },
+                                    )
+                                }
                                 if (!current.isVideo && online) {
                                     DropdownMenuItem(
                                         text = { Text("Use as Wallpaper") },
@@ -572,18 +590,44 @@ fun ViewerScreen(
                     }
                 }
                 if (current?.isLive == true) {
+                    // iPhone's Live button: shows the effect, and opens Live, Loop, Bounce, Long Exposure, Live Off.
+                    val effect = vm.liveEffect(current.id)
+                    var effects by remember { mutableStateOf(false) }
                     Row(Modifier.padding(start = 14.dp, bottom = 8.dp)) {
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { liveTrigger++ }
-                                .background(p.card)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Filled.MotionPhotosOn, null, tint = p.label, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("LIVE", color = p.label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Box {
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .pressScale()
+                                    .clickable(onClickLabel = "Live Photo effects") { effects = true }
+                                    .background(p.card)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    if (effect == LiveEffect.Off) Icons.Filled.MotionPhotosOff else Icons.Filled.MotionPhotosOn,
+                                    null, tint = p.label, modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(effect.badge, color = p.label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.label, modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(expanded = effects, onDismissRequest = { effects = false }) {
+                                for (e in LiveEffect.entries) {
+                                    DropdownMenuItem(
+                                        text = { Text(e.title) },
+                                        leadingIcon = {
+                                            if (e == effect) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp))
+                                        },
+                                        onClick = {
+                                            effects = false
+                                            vm.setLiveEffect(current.id, e)
+                                            if (e == LiveEffect.Live) liveTrigger++
+                                        },
+                                    )
+                                    if (e == LiveEffect.LongExposure) HorizontalDivider()
+                                }
+                            }
                         }
                     }
                 }
@@ -858,6 +902,7 @@ private fun PhotoPage(
     vm: MainViewModel,
     asset: Asset,
     liveTrigger: Int,
+    active: Boolean,
     chrome: Boolean,
     top: Dp,
     controlsBottom: Dp,
@@ -976,7 +1021,12 @@ private fun PhotoPage(
             }
         }
         val motion = asset.liveVideo
-        if (motion != null && liveTrigger > 0) {
+        val effect = if (asset.isLive) vm.liveEffect(asset.id) else LiveEffect.Live
+        if (motion != null && active && (effect == LiveEffect.Loop || effect == LiveEffect.Bounce || effect == LiveEffect.LongExposure)) {
+            // Loop, Bounce and Long Exposure: decoded once on this device, then drawn over the photo.
+            val clip by androidx.compose.runtime.produceState<LiveClip?>(null, motion.checksum) { value = vm.liveClip(motion) }
+            clip?.let { c -> LiveEffectLayer(c, effect) { zoomable.transformedContentBounds } }
+        } else if (motion != null && liveTrigger > 0) {
             LivePlayback(vm, motion, liveTrigger)
         }
     }
@@ -1381,6 +1431,7 @@ private fun InfoSheet(vm: MainViewModel, asset: Asset, editable: Boolean) {
             Text(asset.caption, color = p.label, fontSize = 16.sp)
             Spacer(Modifier.height(10.dp))
         }
+        TagsEditor(vm, asset.id)
         Text(formatFullDate(asset.date), color = p.label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(14.dp))
         InfoLine("Name", asset.filename)
@@ -1422,6 +1473,63 @@ private fun InfoSheet(vm: MainViewModel, asset: Asset, editable: Boolean) {
         if (asset.isFavorite) InfoLine("Favourite", "Yes")
         if (asset.addedDate > 0) InfoLine("Added to iCloud", formatFullDate(asset.addedDate))
     }
+}
+
+/** Star rating and keywords (iOS 27), kept on this device: tap a star (again to clear), add or remove keywords. */
+@Composable
+private fun TagsEditor(vm: MainViewModel, id: String) {
+    val p = LocalPalette.current
+    val tags = vm.tagsOf(id)
+    var keyword by remember(id) { mutableStateOf("") }
+    fun add() {
+        if (keyword.isNotBlank()) vm.setTags(id, vm.tagsOf(id).withKeyword(keyword))
+        keyword = ""
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        for (i in 1..5) {
+            val on = i <= tags.rating
+            Icon(
+                if (on) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                if (i == 1) "1 star" else "$i stars",
+                tint = if (on) Color(0xFFFFCC00) else p.secondaryLabel,
+                modifier = Modifier.size(34.dp).clip(CircleShape).pressScale()
+                    .clickable { vm.setTags(id, vm.tagsOf(id).rate(i)) }.padding(4.dp),
+            )
+        }
+    }
+    if (tags.keywords.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (k in tags.keywords) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(p.card).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(k, color = p.label, fontSize = 14.sp)
+                    Icon(
+                        Icons.Filled.Close, "Remove $k", tint = p.secondaryLabel,
+                        modifier = Modifier.padding(start = 2.dp).size(22.dp).clip(CircleShape)
+                            .clickable { vm.setTags(id, vm.tagsOf(id).withoutKeyword(k)) }.padding(4.dp),
+                    )
+                }
+            }
+        }
+    }
+    OutlinedTextField(
+        value = keyword,
+        onValueChange = { keyword = it },
+        placeholder = { Text("Add Keyword") },
+        singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+        trailingIcon = {
+            if (keyword.isNotBlank()) IconButton(onClick = { add() }) { Icon(Icons.Filled.Add, "Add keyword", tint = p.accent) }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(12.dp))
 }
 
 @Composable

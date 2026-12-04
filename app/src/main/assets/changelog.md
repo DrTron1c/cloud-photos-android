@@ -10,6 +10,10 @@
 - **Sort** — the ↑↓ menu now sorts by Recently Added or Date Captured, as well as filtering.
 - **Show Selected** — while selecting, ••• › Show Selected shows just what you've picked, so you can look it over and untick any before sharing or deleting (iOS 27).
 - **Recent Searches** — your last searches under the search field (kept on this device only), with Clear.
+- **Editor like iPhone's** — Adjust has Auto and every iPhone tool — Exposure, Brilliance, Highlights, Shadows, Contrast, Brightness, Black Point, Saturation, Vibrance, Warmth, Tint, Sharpness and Vignette — each on iPhone's sliding dial (double-tap it to reset, tap the tool again to switch it off and on); iPhone's filters (Vivid, Dramatic, their Warm and Cool versions, Mono, Silvertone, Noir) with a strength dial; Crop adds Straighten, Vertical and Horizontal perspective, Flip and more shapes; and **Markup** draws on the photo with pen, marker or pencil in iPhone's colours, with eraser, undo and redo. Still saved as a new photo, so your original is never touched.
+- **Copy and Paste Edits** — copy a photo's look in the editor's ••• menu, then paste it on another photo (••• in the viewer) or on many at once (select, then •••).
+- **Live Photo effects** — tap LIVE on a Live Photo: Loop, Bounce, Long Exposure or Live Off, as on iPhone (your choice is kept on this device).
+- **Ratings and keywords** — give photos 1–5 stars and keywords in Info (swipe up); search "beach 4 stars" or a keyword. Kept on this device only.
 - **Use as Wallpaper and Print** — in a photo's ••• menu.
 - **Save Frame as Photo** — the video ••• menu's Save Frame to Library is now Save Frame as Photo, as in iOS 27.
 - **Recently Deleted** — each item shows how many days are left before it's gone for good.

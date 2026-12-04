@@ -1,6 +1,7 @@
 package io.github.drtron1c.cloudphotos.ui
 
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -615,6 +616,13 @@ fun PhotoGrid(
                                         leadingIcon = { Icon(Icons.Outlined.Collections, null) },
                                         onClick = { menu = false; addToAlbum = chosen },
                                     )
+                                    if (vm.copiedEdits != null && chosen.any { !it.isVideo }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Paste Edits") },
+                                            leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
+                                            onClick = { menu = false; vm.pasteEdits(chosen); endSelection() },
+                                        )
+                                    }
                                 }
                                 if (vm.sharedAlbums.any { it.canPost }) {
                                     DropdownMenuItem(
