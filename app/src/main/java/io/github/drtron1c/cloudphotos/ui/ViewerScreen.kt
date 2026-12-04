@@ -96,6 +96,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -543,6 +544,8 @@ fun ViewerScreen(
                 }
                 .glassSource(viewerGlass),
         ) {
+            // Glass on the pages themselves can't show the backdrop they're part of (a layer can't hold itself).
+            CompositionLocalProvider(LocalGlassBackdrop provides null) {
             HorizontalPager(
                 state = pager,
                 userScrollEnabled = !vm.inPip,
@@ -611,6 +614,7 @@ fun ViewerScreen(
                     )
                 }
             }
+        }
         }
         }
 
@@ -853,6 +857,21 @@ fun ViewerScreen(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = controlsBottom),
         ) {
             ThumbStrip(vm, list, pager, stripHeight, onScrubbing = { stripScrubbing = it })
+        }
+
+        // Videos: Play/Pause, the progress bar and the speaker (the frame strip, if chosen, is on the page).
+        val video = videoHandle?.takeIf { h -> current?.isVideo == true && h.assetId == current.id && !framesMode }
+        if (video != null) {
+            key(video) {
+                VideoBar(
+                    player = video.player,
+                    frames = video.frames,
+                    visible = barsUp && !infoTarget && !stripScrubbing,
+                    startMuted = s.startMuted,
+                    hasSound = true,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = controlsBottom),
+                )
+            }
         }
 
         // iPhone: the toolbar along the bottom.
@@ -1426,7 +1445,7 @@ private fun VideoPage(
             var texture by remember(asset.id) { mutableStateOf<TextureView?>(null) }
             // What the ••• menu needs (speed, picture in picture, save frame) while this is on screen.
             val handle = remember(player) {
-                VideoHandle(asset.id, player) { toLibrary ->
+                VideoHandle(asset.id, player, frames) { toLibrary ->
                     val bmp = texture?.bitmap
                     if (bmp == null) vm.toast("The video isn't showing yet") else vm.saveFrame(asset, bmp, player.currentPosition, toLibrary)
                 }
@@ -1458,17 +1477,9 @@ private fun VideoPage(
                     frames = frames,
                     hasSound = !gif,
                 )
-                // GIFs just play, like on iPhone (the thumbnails stay along the bottom).
-                gif -> Unit
-                // iPhone's: Play/Pause, the progress bar and the speaker.
-                else -> VideoBar(
-                    player = player,
-                    frames = frames,
-                    visible = chrome && active,
-                    startMuted = s.startMuted,
-                    hasSound = true,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = controlsBottom),
-                )
+                // GIFs just play, like on iPhone (the thumbnails stay along the bottom). Videos get
+                // iPhone's controls from the viewer, above the photos so their glass can show the video.
+                else -> Unit
             }
         } else {
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) })

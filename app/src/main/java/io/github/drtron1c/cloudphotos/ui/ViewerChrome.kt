@@ -361,6 +361,7 @@ private fun StripCell(vm: MainViewModel, list: MediaList, i: Int) {
 class VideoHandle(
     val assetId: String,
     val player: Player,
+    val frames: FrameSource?,
     val saveFrame: (toLibrary: Boolean) -> Unit,
 )
 
