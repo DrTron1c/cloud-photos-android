@@ -169,6 +169,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -460,6 +462,7 @@ fun ViewerScreen(
         val density = androidx.compose.ui.platform.LocalDensity.current
         val panelHeight = (maxHeight * 0.52f).coerceIn(300.dp, 560.dp)
         val panelPx = with(density) { panelHeight.toPx() }
+        val panelPxNow by rememberUpdatedState(panelPx)
         val topBarPx = with(density) { (statusTop + 64.dp).toPx() }
         // Where the controls along the bottom (thumbnails or video controls) sit.
         val controlsBottom = if (regular) navBottom + 14.dp else navBottom + 74.dp
@@ -467,39 +470,54 @@ fun ViewerScreen(
         val flickedAway = flick.gestureState is FlickToDismissState.GestureState.Dismissed
         // Swipe up on the photo for its info; with the panel up, swipe down (or tap the photo) to put it away.
         Box(
-            Modifier.fillMaxSize().pointerInput(regular, panelPx) {
+            Modifier.fillMaxSize().pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                     if (vm.inPip || covered) return@awaitEachGesture
                     var total = androidx.compose.ui.geometry.Offset.Zero
                     var claimed = false
+                    var settled = false
                     val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                     tracker.addPosition(down.uptimeMillis, down.position)
-                    while (true) {
-                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (!claimed && ev.changes.count { it.pressed } > 1) break
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) {
-                            if (claimed) settleInfo(tracker.calculateVelocity().y, panelPx)
-                            break
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            if (!claimed && ev.changes.count { it.pressed } > 1) break
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) {
+                                if (claimed) {
+                                    settled = true
+                                    val vy = tracker.calculateVelocity().y
+                                    android.util.Log.i("VIEWER", "info swipe let go at %.2f, %.0f px/s".format(infoT, vy))
+                                    settleInfo(vy, panelPxNow)
+                                }
+                                break
+                            }
+                            val d = ch.position - ch.previousPosition
+                            tracker.addPosition(ch.uptimeMillis, ch.position)
+                            if (!claimed) {
+                                total += d
+                                if (kotlin.math.abs(total.y) > slop && kotlin.math.abs(total.y) > kotlin.math.abs(total.x) * 1.3f) {
+                                    val up = total.y < 0
+                                    if ((up && !zoomedIn) || (!up && infoT > 0.01f)) {
+                                        claimed = true
+                                        infoJob?.cancel()
+                                        if (up) chrome = true
+                                        android.util.Log.i("VIEWER", "info swipe " + if (up) "up" else "down")
+                                    } else break
+                                } else if (kotlin.math.abs(total.x) > slop) break
+                            }
+                            if (claimed) {
+                                ch.consume()
+                                infoT = (infoT - d.y / panelPxNow).coerceIn(0f, 1f)
+                            }
                         }
-                        val d = ch.position - ch.previousPosition
-                        tracker.addPosition(ch.uptimeMillis, ch.position)
-                        if (!claimed) {
-                            total += d
-                            if (kotlin.math.abs(total.y) > slop && kotlin.math.abs(total.y) > kotlin.math.abs(total.x) * 1.3f) {
-                                val up = total.y < 0
-                                if ((up && !zoomedIn) || (!up && infoT > 0.01f)) {
-                                    claimed = true
-                                    infoJob?.cancel()
-                                    if (up) chrome = true
-                                } else break
-                            } else if (kotlin.math.abs(total.x) > slop) break
-                        }
-                        if (claimed) {
-                            ch.consume()
-                            infoT = (infoT - d.y / panelPx).coerceIn(0f, 1f)
+                    } finally {
+                        // However the gesture ended (even cut short), the panel never stays half way.
+                        if (claimed && !settled) {
+                            android.util.Log.i("VIEWER", "info swipe cut short at %.2f".format(infoT))
+                            settleInfo(0f, panelPxNow)
                         }
                     }
                 }
@@ -1228,7 +1246,10 @@ private fun LiveBadge(effect: LiveEffect, onPick: (LiveEffect) -> Unit) {
     Box(Modifier.padding(start = 2.dp)) {
         GlassSurface(Modifier.height(30.dp), cornerRadius = null, elevation = 4.dp) {
             Row(
-                Modifier.fillMaxHeight().clickable(onClickLabel = "Live Photo effects") { open = true }.padding(horizontal = 10.dp),
+                Modifier.fillMaxHeight()
+                    .semantics { contentDescription = "Live Photo effects" }
+                    .clickable(onClickLabel = "Live Photo effects") { open = true }
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(if (effect == LiveEffect.Off) Icons.Filled.MotionPhotosOff else Icons.Filled.MotionPhotosOn, null, tint = p.label, modifier = Modifier.size(17.dp))

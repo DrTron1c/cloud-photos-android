@@ -231,6 +231,8 @@ class ScreensOnDeviceTest {
     @Test
     fun photographTheMainScreens() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("screens") == "1")
+        // No "Viewing full screen" tip over the full-screen shots.
+        sh("settings put secure immersive_mode_confirmations confirmed")
         val app = ctx.applicationContext as CloudPhotosApp
         val graph = app.graph
         graph.photos = sampleLibrary()

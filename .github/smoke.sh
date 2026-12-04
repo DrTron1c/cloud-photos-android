@@ -125,7 +125,7 @@ if [ -f "$TEST" ]; then
   mkdir -p $OUT/screens
   for f in $(adb shell ls /sdcard/Download/ | tr -d '\r' | grep '^ui-'); do adb pull "/sdcard/Download/$f" "$OUT/screens/$f" > /dev/null 2>&1; done
   ls $OUT/screens >> $OUT/screens-test.txt
-  adb logcat -d | grep -E "SCREENS|AndroidRuntime" | tail -60 >> $OUT/screens-test.txt
+  adb logcat -d | grep -E "SCREENS|VIEWER|AndroidRuntime" | tail -60 >> $OUT/screens-test.txt
   adb shell input keyevent KEYCODE_HOME; sleep 2
   adb shell input swipe 540 2000 540 600 300; sleep 3
   shot 9-app-drawer-device-made
