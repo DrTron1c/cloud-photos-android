@@ -2,6 +2,8 @@ package io.github.drtron1c.cloudphotos.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,12 +99,21 @@ fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
     return out
 }
 
+/** What's pinned to start with (and after Reset). */
+const val DEFAULT_PINS = "favourites,recent_saved,places,videos,screenshots"
+
 fun pinnedKeys(vm: MainViewModel): List<String> =
     vm.settings.pinnedCollections.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
-/** The Pinned Collections row: square tiles that scroll sideways, with Modify to change them. */
+/**
+ * Pinned: square tiles that scroll sideways. Edit (to the right of the heading) adds, removes and
+ * reorders them; touching and holding Edit offers Reset, as on iPhone and iPad.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun PinnedCollections(vm: MainViewModel, activity: FragmentActivity?, tile: Dp) {
+fun PinnedCollections(vm: MainViewModel, activity: FragmentActivity?, tile: Dp, collapsed: Boolean = false, onToggle: () -> Unit = {}) {
+    val p = LocalPalette.current
+    var resetMenu by remember { mutableStateOf(false) }
     var modifying by remember { mutableStateOf(false) }
     var keys by remember { mutableStateOf(pinnedKeys(vm)) }
     val options = remember(vm.userAlbums, vm.utilities, vm.settings.recentlyViewedEnabled, vm.settings.lockPrivateAlbums) {
@@ -111,9 +122,30 @@ fun PinnedCollections(vm: MainViewModel, activity: FragmentActivity?, tile: Dp) 
     val byKey = options.associateBy { it.key }
     val pins = keys.mapNotNull { byKey[it] }
     Column {
-        SectionHeader("Pinned Collections", action = "Modify") { modifying = true }
-        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(pins, key = { it.key }) { pin -> PinTile(vm, pin, tile) }
+        CollectionHeader("Pinned", collapsed, onToggle) {
+            Box {
+                Text(
+                    "Edit", color = p.accent, fontSize = 17.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .combinedClickable(onClick = { modifying = true }, onLongClick = { resetMenu = true })
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+                androidx.compose.material3.DropdownMenu(expanded = resetMenu, onDismissRequest = { resetMenu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Reset") },
+                        onClick = {
+                            resetMenu = false
+                            vm.settings.pinnedCollections = DEFAULT_PINS
+                            keys = pinnedKeys(vm)
+                        },
+                    )
+                }
+            }
+        }
+        if (!collapsed) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(pins, key = { it.key }) { pin -> PinTile(vm, pin, tile) }
+            }
         }
     }
     if (modifying) {
@@ -163,14 +195,27 @@ private fun ModifyPinned(options: List<Pin>, keys: List<String>, onChange: (List
     val rest = options.filter { it.key !in keys }
     AlertDialog(
         onDismissRequest = onDone,
-        confirmButton = { TextButton(onClick = onDone) { Text("Done", fontWeight = FontWeight.SemiBold) } },
-        title = { Text("Pinned Collections") },
+        confirmButton = { TextButton(onClick = onDone) { Text("Close", fontWeight = FontWeight.SemiBold) } },
+        title = { Text("Pinned") },
         text = {
             LazyColumn(Modifier.heightIn(max = 460.dp)) {
                 if (pinned.isNotEmpty()) item { ModifyHeader("Pinned") }
-                items(pinned, key = { "p:" + it.key }) { pin ->
-                    ModifyRow(pin, Icons.Filled.RemoveCircle, Color(0xFFFF3B30), "Unpin ${pin.title}") {
-                        onChange(keys - pin.key)
+                // Drag the handles to reorder, as on iPhone.
+                item {
+                    ReorderColumn(pinned, key = { it.key }, rowHeight = 44.dp, onMove = { from, to ->
+                        onChange(pinned.map { it.key }.toMutableList().apply { add(to, removeAt(from)) })
+                    }) { pin, _, handle ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                ModifyRow(pin, Icons.Filled.RemoveCircle, Color(0xFFFF3B30), "Unpin ${pin.title}") {
+                                    onChange(keys - pin.key)
+                                }
+                            }
+                            Icon(
+                                Icons.Filled.DragHandle, "Drag ${pin.title}", tint = p.secondaryLabel,
+                                modifier = handle.size(40.dp).padding(8.dp),
+                            )
+                        }
                     }
                 }
                 if (rest.isNotEmpty()) item { ModifyHeader("Add") }
@@ -211,13 +256,13 @@ private fun ModifyRow(pin: Pin, icon: androidx.compose.ui.graphics.vector.ImageV
 
 /** Recent Days, as on iPhone: a tile per day (newest first) with the day's latest photo. */
 @Composable
-fun RecentDays(vm: MainViewModel, tile: Dp) {
+fun RecentDays(vm: MainViewModel, tile: Dp, collapsed: Boolean = false, onToggle: () -> Unit = {}) {
     val p = LocalPalette.current
     val days = remember(vm.indexMatchesLibrary, vm.index.entries) { vm.recentDays() }
     if (days.isEmpty()) return
     Column {
-        SectionHeader("Recent Days")
-        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CollectionHeader("Recent Days", collapsed, onToggle)
+        if (!collapsed) LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(days, key = { it.first.toString() }) { (day, ids) ->
                 val list = remember(day, ids) { vm.dayList(day, ids) }
                 val count = list?.count ?: 0

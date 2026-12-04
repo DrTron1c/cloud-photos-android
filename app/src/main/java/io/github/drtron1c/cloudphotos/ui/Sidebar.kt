@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import io.github.drtron1c.cloudphotos.photos.AlbumSpec
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
 
 /** Width (dp) the current screen gets — narrower than the window next to a sidebar or a photo. */
 val LocalContentWidth = compositionLocalOf<Dp?> { null }
@@ -94,34 +96,37 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
             item { SideItem(Icons.Filled.Collections, "Collections", root && vm.tab == Tab.Albums) { vm.goHome(Tab.Albums) } }
             item { SideItem(Icons.Filled.Search, "Search", root && vm.tab == Tab.Search) { vm.goHome(Tab.Search) } }
             if (!vm.offlineMode) {
-                item { SideHeading("Collections") }
-                item { SideItem(Icons.Outlined.AutoAwesome, "Memories", vm.stack.firstOrNull() == Route.Memories) { vm.goTo(Route.Memories) } }
-                item { SideItem(Icons.Outlined.Face, "People & Pets", vm.stack.firstOrNull() == Route.People) { vm.goTo(Route.People) } }
-                item { SideItem(Icons.Outlined.Map, "Places", vm.stack.firstOrNull() == Route.Places) { vm.goTo(Route.Places) } }
-                item { SideItem(Icons.Outlined.PhotoFilter, "Similar Photos", vm.stack.firstOrNull() == Route.Similar) { vm.goTo(Route.Similar) } }
-                for (spec in listOf(AlbumSpec.FAVORITES, AlbumSpec.VIDEOS, AlbumSpec.RECENTLY_SAVED, AlbumSpec.HIDDEN, AlbumSpec.RECENTLY_DELETED)) {
-                    item(key = spec.key) {
-                        SideItem(iconFor(spec), spec.title, openKey != null && vm.listByKey(openKey)?.spec?.key == spec.key) {
-                            vm.stack.clear()
-                            openAlbum(vm, activity, spec)
-                        }
-                    }
+                // As on iPad: Pinned, Albums, Shared Albums, Media Types and Utilities, each of which
+                // folds away with the arrow beside its heading.
+                val pins = pinOptions(vm, activity).associateBy { it.key }.let { byKey -> pinnedKeys(vm).mapNotNull { byKey[it] } }
+                fun albumItem(spec: AlbumSpec) = SideEntry(spec.key, iconFor(spec), spec.title, openKey != null && vm.listByKey(openKey)?.spec?.key == spec.key) {
+                    vm.stack.clear(); openAlbum(vm, activity, spec)
                 }
-                if (albums.isNotEmpty()) {
-                    item { SideHeading("My Albums") }
-                    items(albums, key = { it.key }) { spec ->
-                        SideItem(iconFor(spec), spec.title, openKey != null && vm.listByKey(openKey)?.spec?.key == spec.key) {
-                            vm.stack.clear(); vm.openAlbum(spec)
+                val groups = listOf(
+                    "Pinned" to pins.map { pin -> SideEntry("pin:" + pin.key, iconFor(AlbumSpec.virtual(pin.key, pin.title, pin.icon)), pin.title, false) { vm.stack.clear(); pin.open() } },
+                    "Albums" to (listOf(AlbumSpec.LIBRARY.copy(title = "Recents"), AlbumSpec.FAVORITES) + albums).map { albumItem(it) },
+                    "Shared Albums" to shared.map { albumItem(it) },
+                    "Media Types" to AlbumSpec.MEDIA_TYPES.map { albumItem(it) },
+                    "Utilities" to listOf(
+                        SideEntry("memories", Icons.Outlined.AutoAwesome, "Memories", vm.stack.firstOrNull() == Route.Memories) { vm.goTo(Route.Memories) },
+                        SideEntry("people", Icons.Outlined.Face, "People & Pets", vm.stack.firstOrNull() == Route.People) { vm.goTo(Route.People) },
+                        SideEntry("places", Icons.Outlined.Map, "Places", vm.stack.firstOrNull() == Route.Places) { vm.goTo(Route.Places) },
+                        albumItem(AlbumSpec.RECENTLY_SAVED),
+                        SideEntry("similar", Icons.Outlined.PhotoFilter, "Similar Photos", vm.stack.firstOrNull() == Route.Similar) { vm.goTo(Route.Similar) },
+                        albumItem(AlbumSpec.HIDDEN),
+                        albumItem(AlbumSpec.RECENTLY_DELETED),
+                    ),
+                )
+                val folded = vm.settings.sidebarCollapsed.split(',').filter { it.isNotEmpty() }.toSet()
+                for ((heading, entries) in groups) {
+                    if (entries.isEmpty()) continue
+                    val shut = heading in folded
+                    item(key = "h:$heading") {
+                        SideHeading(heading, shut) {
+                            vm.settings.sidebarCollapsed = (if (shut) folded - heading else folded + heading).joinToString(",")
                         }
                     }
-                }
-                if (shared.isNotEmpty()) {
-                    item { SideHeading("Shared Albums") }
-                    items(shared, key = { it.key }) { spec ->
-                        SideItem(iconFor(spec), spec.title, openKey != null && vm.listByKey(openKey)?.spec?.key == spec.key) {
-                            vm.stack.clear(); vm.openAlbum(spec)
-                        }
-                    }
+                    if (!shut) items(entries, key = { "$heading/" + it.key }) { e -> SideItem(e.icon, e.title, e.selected, e.onClick) }
                 }
             }
         }
@@ -132,12 +137,23 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
     }
 }
 
+private class SideEntry(val key: String, val icon: ImageVector, val title: String, val selected: Boolean, val onClick: () -> Unit)
+
+/** A sidebar heading with the arrow that folds its section away (iPad). */
 @Composable
-private fun SideHeading(title: String) {
+private fun SideHeading(title: String, collapsed: Boolean, onToggle: () -> Unit) {
     val p = LocalPalette.current
-    Column {
-        Spacer(Modifier.height(14.dp))
-        Text(title, color = p.secondaryLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 4.dp))
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (collapsed) -90f else 0f, label = "fold")
+    Row(
+        Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggle)
+            .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = p.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Icon(
+            Icons.Filled.KeyboardArrowDown, if (collapsed) "Expand $title" else "Collapse $title", tint = p.accent,
+            modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = turn },
+        )
     }
 }
 

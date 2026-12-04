@@ -508,12 +508,10 @@ fun PhotoGrid(
                             Pill(icon = Icons.Filled.Add, onClick = onUploadClick)
                             Spacer(Modifier.width(8.dp))
                         }
-                        headerActions()
+                        // iOS 26: Select and the sort-and-filter button; your account lives in Collections.
                         Pill(text = "Select", onClick = { selecting = true })
-                        if (isRoot) {
-                            Spacer(Modifier.width(8.dp))
-                            AccountButton(vm)
-                        }
+                        Spacer(Modifier.width(8.dp))
+                        headerActions()
                     }
                 }
             }

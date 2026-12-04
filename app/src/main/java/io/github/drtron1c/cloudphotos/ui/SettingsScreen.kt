@@ -222,7 +222,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Divider()
                 Segmented("Open app on", listOf("library" to "Library", "albums" to "Collections", "search" to "Search"), s.startTab) { s.startTab = it }
                 Divider()
-                Segmented("Library view", listOf("years" to "Years", "months" to "Months", "days" to "Days", "all" to "All"), s.libraryView) { s.libraryView = it }
+                Segmented("Library view", listOf("years" to "Years", "months" to "Months", "all" to "All"), s.libraryView.let { if (it == "days") "all" else it }) { s.libraryView = it }
                 Divider()
                 ToggleRow("Confirm before deleting", "Ask before moving items to Recently Deleted", s.confirmDelete) { s.confirmDelete = it }
                 Divider()

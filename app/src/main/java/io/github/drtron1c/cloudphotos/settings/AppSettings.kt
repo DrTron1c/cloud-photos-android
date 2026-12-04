@@ -49,6 +49,9 @@ object Keys {
     const val PINNED = "pinned_collections"
     const val LIVE_EFFECTS = "live_effects"
     const val COPIED_EDITS = "copied_edits"
+    const val COLLECTIONS_ORDER = "collections_order"
+    const val COLLECTIONS_COLLAPSED = "collections_collapsed"
+    const val COLLECTIONS_GRID = "collections_grid"
     const val CUSTOM_NAME = "custom_name"
     const val HIDE_ORIGINAL_ICON = "hide_original_icon"
     const val COMPANION_STATUS = "companion_status"
@@ -144,6 +147,12 @@ class AppSettings(private val prefs: SharedPreferences) {
     var liveEffects by str(Keys.LIVE_EFFECTS, "")
     /** The look last copied with Copy Edits (filter and Adjust values), for Paste Edits. */
     var copiedEdits by str(Keys.COPIED_EDITS, "")
+    /** Collections: the sections' order (Reorder), which are collapsed, and the grid ("mixed", "large", "small"). */
+    var collectionsOrder by str(Keys.COLLECTIONS_ORDER, "")
+    var collectionsCollapsed by str(Keys.COLLECTIONS_COLLAPSED, "")
+    var collectionsGrid by str(Keys.COLLECTIONS_GRID, "mixed")
+    /** Tablet sidebar: headings folded away. */
+    var sidebarCollapsed by str("sidebar_collapsed", "")
 
     var autoplayVideos by bool(Keys.AUTOPLAY, true)
     var loopVideos by bool(Keys.LOOP, false)

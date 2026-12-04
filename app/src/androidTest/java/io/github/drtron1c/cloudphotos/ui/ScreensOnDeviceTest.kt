@@ -10,7 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.drtron1c.cloudphotos.CloudPhotosApp
@@ -39,8 +39,20 @@ import kotlin.random.Random
  */
 @RunWith(AndroidJUnit4::class)
 class ScreensOnDeviceTest {
+    // A plain activity (not the Compose test rule, whose test clock would freeze the screen between checks).
     @get:Rule
-    val rule = createAndroidComposeRule<ComponentActivity>()
+    val rule = ActivityScenarioRule(ComponentActivity::class.java)
+
+    private fun ui(block: (ComponentActivity) -> Unit) {
+        rule.scenario.onActivity { block(it) }
+    }
+
+    private fun swipeUp() {
+        val dm = ctx.resources.displayMetrics
+        val x = dm.widthPixels * 2 / 3
+        instr.uiAutomation.executeShellCommand("input swipe $x ${dm.heightPixels * 3 / 4} $x ${dm.heightPixels / 4} 400").close()
+        Thread.sleep(1500)
+    }
 
     private val instr = InstrumentationRegistry.getInstrumentation()
     private val ctx = instr.targetContext
@@ -156,11 +168,11 @@ class ScreensOnDeviceTest {
         s.libraryView = "all"
         s.startTab = "library"
         lateinit var vm: MainViewModel
-        rule.runOnUiThread {
+        ui { activity ->
             vm = MainViewModel(app)
             vm.openForPreview()
-            rule.activity.enableEdgeToEdge()
-            rule.activity.setContent {
+            activity.enableEdgeToEdge()
+            activity.setContent {
                 CloudPhotosTheme(themeMode = s.themeMode, accentIndex = s.accent) {
                     CompositionLocalProvider(LocalGlassEnabled provides (s.liquidGlass && glassSupported())) { AppRoot(vm) }
                 }
@@ -170,24 +182,27 @@ class ScreensOnDeviceTest {
         while (!vm.indexMatchesLibrary && System.currentTimeMillis() < until) Thread.sleep(200)
 
         for (mode in listOf("light", "dark")) {
-            rule.runOnUiThread { s.themeMode = mode; vm.tab = Tab.Library; s.libraryView = "all" }
+            ui { s.themeMode = mode; s.libraryView = "all"; vm.goHome(Tab.Library) }
             shot("library-all-$mode", 4000)
-            rule.runOnUiThread { s.libraryView = "months" }
+            ui { s.libraryView = "months" }
             shot("library-months-$mode")
-            rule.runOnUiThread { s.libraryView = "years" }
+            ui { s.libraryView = "years" }
             shot("library-years-$mode")
-            rule.runOnUiThread { s.libraryView = "all"; vm.tab = Tab.Albums }
+            ui { s.libraryView = "all"; vm.goHome(Tab.Albums) }
             shot("collections-$mode", 4000)
-            rule.runOnUiThread { vm.tab = Tab.Search }
+            swipeUp()
+            shot("collections-lower-$mode", 1500)
+            ui { vm.goHome(Tab.Search) }
             shot("search-$mode")
-            rule.runOnUiThread { vm.tab = Tab.Library }
+            ui { vm.goHome(Tab.Library) }
+            Thread.sleep(1000)
             val key = vm.list(AlbumSpec.LIBRARY).key
-            rule.runOnUiThread { vm.open(Route.Viewer(key, 3)) }
+            ui { vm.open(Route.Viewer(key, 3)) }
             shot("viewer-$mode", 3500)
-            rule.runOnUiThread { vm.open(Route.Editor(key, 3)) }
+            ui { vm.open(Route.Editor(key, 3)) }
             shot("editor-$mode", 3500)
-            rule.runOnUiThread { vm.back(); vm.back() }
-            Thread.sleep(800)
+            ui { vm.back(); vm.back() }
+            Thread.sleep(1000)
         }
     }
 }

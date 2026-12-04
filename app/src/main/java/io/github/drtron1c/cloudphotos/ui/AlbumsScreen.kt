@@ -98,6 +98,18 @@ import io.github.drtron1c.cloudphotos.photos.AlbumSpec
 import io.github.drtron1c.cloudphotos.photos.Asset
 import io.github.drtron1c.cloudphotos.photos.MediaList
 import io.github.drtron1c.cloudphotos.photos.UserAlbum
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 
 fun iconFor(spec: AlbumSpec): ImageVector = when (spec.icon) {
     "video" -> Icons.Outlined.Videocam
@@ -141,18 +153,51 @@ fun openAlbum(vm: MainViewModel, activity: FragmentActivity?, spec: AlbumSpec) {
     }
 }
 
+/** The sections of Collections, in iOS 26's order (Reorder changes it). */
+enum class CollectionSection(val key: String, val title: String) {
+    RecentDays("days", "Recent Days"),
+    People("people", "People & Pets"),
+    Pinned("pinned", "Pinned"),
+    Memories("memories", "Memories"),
+    Albums("albums", "Albums"),
+    Shared("shared", "Shared Albums"),
+    MediaTypes("media", "Media Types"),
+    Utilities("utilities", "Utilities"),
+}
+
+fun collectionOrder(vm: MainViewModel): List<CollectionSection> {
+    val saved = vm.settings.collectionsOrder.split(',').mapNotNull { k -> CollectionSection.entries.firstOrNull { it.key == k } }
+    return (saved + CollectionSection.entries).distinct()
+}
+
 @Composable
 fun AlbumsTab(vm: MainViewModel) {
     val p = LocalPalette.current
+    val s = vm.settings
     val activity = LocalContext.current.findActivity() as? FragmentActivity
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (LocalNoTabBar.current) 0.dp else TAB_BAR_HEIGHT.dp
-    val tile = if (contentWidthDp() >= 600) 190.dp else 150.dp
+    val base = if (contentWidthDp() >= 600) 190.dp else 150.dp
     var newAlbum by remember { mutableStateOf(false) }
+    var reordering by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
 
     if (vm.offlineMode) {
-        OfflineAlbums(vm, top, bottom, tile)
+        OfflineAlbums(vm, top, bottom, base)
         return
+    }
+
+    val order = remember(s.collectionsOrder) { collectionOrder(vm) }
+    val collapsed = remember(s.collectionsCollapsed) { s.collectionsCollapsed.split(',').filter { it.isNotEmpty() }.toSet() }
+    fun toggle(sec: CollectionSection) {
+        s.collectionsCollapsed = (if (sec.key in collapsed) collapsed - sec.key else collapsed + sec.key).joinToString(",")
+    }
+    // iPhone's three grids: Mixed (the first section bigger), Large and Small.
+    val grid = s.collectionsGrid
+    fun tileFor(i: Int) = when (grid) {
+        "large" -> base * 1.25f
+        "small" -> base * 0.72f
+        else -> if (i == 0) base * 1.25f else base * 0.9f
     }
 
     val myAlbums = remember(vm.userAlbums, vm.zone) {
@@ -166,101 +211,134 @@ fun AlbumsTab(vm: MainViewModel) {
         contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + 16.dp),
     ) {
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Collections", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f))
-                Pill(icon = Icons.Filled.Add, onDark = false, onClick = { newAlbum = true })
-                Spacer(Modifier.width(8.dp))
-                Pill(icon = Icons.Filled.Refresh, onDark = false, onClick = { vm.refreshAll() })
+                Box {
+                    Pill(icon = Icons.Filled.MoreHoriz, onDark = false, onClick = { more = true })
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        for ((k, t) in listOf("large" to "Large Grid", "small" to "Small Grid", "mixed" to "Mixed Grid")) {
+                            DropdownMenuItem(
+                                text = { Text(t) },
+                                leadingIcon = { if (grid == k) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                                onClick = { more = false; s.collectionsGrid = k },
+                            )
+                        }
+                        HorizontalDivider(color = p.separator)
+                        val allCollapsed = collapsed.size >= CollectionSection.entries.size
+                        DropdownMenuItem(
+                            text = { Text(if (allCollapsed) "Expand All" else "Collapse All") },
+                            leadingIcon = { Icon(if (allCollapsed) Icons.Filled.UnfoldMore else Icons.Filled.UnfoldLess, null) },
+                            onClick = {
+                                more = false
+                                s.collectionsCollapsed = if (allCollapsed) "" else CollectionSection.entries.joinToString(",") { it.key }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reorder") },
+                            leadingIcon = { Icon(Icons.Filled.SwapVert, null) },
+                            onClick = { more = false; reordering = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Refresh") },
+                            leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+                            onClick = { more = false; vm.refreshAll() },
+                        )
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
                 AccountButton(vm)
             }
         }
-        // Pinned Collections and Recent Days, as on iPhone.
-        item { PinnedCollections(vm, activity, tile * 0.8f) }
-        item { RecentDays(vm, tile * 0.8f) }
-        // Memories, People & Pets, Places — made on this device.
         item { LaunchedEffect(vm.indexMatchesLibrary, vm.index.entries) { vm.refreshMemories() } }
-        if (vm.memories.isNotEmpty()) {
-            item { SectionHeader("Memories", action = "See All") { vm.open(Route.Memories) } }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(vm.memories.take(12), key = { it.id }) { m -> MemoryCard(vm, m, Modifier.width(tile * 1.8f), height = tile * 1.2f) }
+        order.forEachIndexed { i, sec ->
+            val shut = sec.key in collapsed
+            val tile = tileFor(i)
+            when (sec) {
+                CollectionSection.RecentDays -> item(key = sec.key) {
+                    RecentDays(vm, tile, collapsed = shut, onToggle = { toggle(sec) })
                 }
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CollectionButton(Icons.Outlined.AutoAwesome, "Memories", Modifier.weight(1f)) { vm.open(Route.Memories) }
-                CollectionButton(Icons.Outlined.Face, "People & Pets", Modifier.weight(1f)) { vm.open(Route.People) }
-                CollectionButton(Icons.Outlined.Map, "Places", Modifier.weight(1f)) { vm.open(Route.Places) }
-            }
-        }
-        item { SectionHeader("My Albums", action = "See All") { vm.open(Route.AllAlbums) } }
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(myAlbums, key = { it.key }) { spec ->
-                    AlbumTile(vm, vm.list(spec), tile) { vm.openAlbum(spec) }
+                CollectionSection.Pinned -> item(key = sec.key) {
+                    PinnedCollections(vm, activity, tile, collapsed = shut, onToggle = { toggle(sec) })
                 }
-                item { NewAlbumTile(tile) { newAlbum = true } }
-                if (vm.albumsLoading) {
-                    item {
-                        Box(Modifier.size(tile), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                CollectionSection.People -> item(key = sec.key) {
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.open(Route.People) })
+                        if (!shut) PeopleRow(vm, tile)
+                    }
+                }
+                CollectionSection.Memories -> item(key = sec.key) {
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.open(Route.Memories) })
+                        if (!shut) {
+                            if (vm.memories.isEmpty()) {
+                                CollectionButtonsRow(listOf(CollectionAction(Icons.Outlined.AutoAwesome, "Memories") { vm.open(Route.Memories) }))
+                            } else {
+                                LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    items(vm.memories.take(12), key = { it.id }) { m -> MemoryCard(vm, m, Modifier.width(tile * 1.8f), height = tile * 1.2f) }
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
-        if (sharedSpecs.isNotEmpty()) {
-            item { SectionHeader("Shared Albums") }
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(sharedSpecs, key = { it.key }) { spec ->
-                        AlbumTile(vm, vm.list(spec), tile) { vm.openAlbum(spec) }
+                CollectionSection.Albums -> item(key = sec.key) {
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.open(Route.AllAlbums) }) {
+                            IconButton(onClick = { newAlbum = true }) { Icon(Icons.Filled.Add, "New Album", tint = p.accent) }
+                        }
+                        if (!shut) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(myAlbums, key = { it.key }) { spec -> AlbumTile(vm, vm.list(spec), tile) { vm.openAlbum(spec) } }
+                                item { NewAlbumTile(tile) { newAlbum = true } }
+                                if (vm.albumsLoading) {
+                                    item {
+                                        Box(Modifier.size(tile), contentAlignment = Alignment.Center) {
+                                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                CollectionSection.Shared -> if (sharedSpecs.isNotEmpty()) item(key = sec.key) {
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) })
+                        if (!shut) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(sharedSpecs, key = { it.key }) { spec -> AlbumTile(vm, vm.list(spec), tile) { vm.openAlbum(spec) } }
+                            }
+                        }
+                    }
+                }
+                CollectionSection.MediaTypes -> item(key = sec.key) {
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) })
+                        if (!shut) {
+                            CollectionButtonsRow(AlbumSpec.MEDIA_TYPES.map { spec -> CollectionAction(iconFor(spec), spec.title) { openAlbum(vm, activity, spec) } })
+                        }
+                    }
+                }
+                CollectionSection.Utilities -> item(key = sec.key) {
+                    // Receipts, Handwriting… are sorted on this device by Smart Search once it has been
+                    // quiet for a few seconds (never Hidden or Recently Deleted; nothing leaves the device).
+                    val analysed by vm.smart.indexed.collectAsState()
+                    val model by vm.smart.modelState.collectAsState()
+                    LaunchedEffect(vm.indexMatchesLibrary, vm.index.entries, analysed, model) {
+                        kotlinx.coroutines.delay(4000)
+                        vm.refreshUtilities()
+                    }
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) })
+                        if (!shut) CollectionButtonsRow(utilityButtons(vm, activity), locked = setOf("Hidden", "Recently Deleted").takeIf { s.lockPrivateAlbums } ?: emptySet())
                     }
                 }
             }
+            Unit
         }
-        item { SectionHeader("Media Types") }
-        items(AlbumSpec.MEDIA_TYPES, key = { it.key }) { spec ->
-            AlbumRow(vm, spec, vm.list(spec).count, locked = false) { openAlbum(vm, activity, spec) }
-        }
-        item { SectionHeader("Utilities") }
         item {
-            AlbumRow(vm, AlbumSpec.RECENTLY_SAVED, vm.list(AlbumSpec.RECENTLY_SAVED).count, false) { vm.openAlbum(AlbumSpec.RECENTLY_SAVED) }
-        }
-        item { VirtualRow(vm, "Recently Edited", "edited") { vm.recentlyEditedList() } }
-        if (vm.settings.recentlyViewedEnabled) {
-            item { VirtualRow(vm, "Recently Viewed", "viewed") { vm.recentlyViewedList() } }
-        }
-        item { VirtualRow(vm, "Duplicates", "duplicates") { vm.duplicatesList() } }
-        item {
-            AlbumRow(vm, AlbumSpec.virtual("similar", "Similar Photos", "duplicates"), -1, locked = false) { vm.open(Route.Similar) }
-        }
-        item { VirtualRow(vm, "On This Day", "onthisday") { vm.onThisDayList() } }
-        // Receipts, Handwriting, Illustrations, QR Codes, Documents, Identity Documents — sorted on this
-        // device by Smart Search (never Hidden or Recently Deleted; nothing leaves the device).
-        item {
-            // Re-sorted once Smart Search has been quiet for a few seconds (not on every photo it analyses).
-            val analysed by vm.smart.indexed.collectAsState()
-            val model by vm.smart.modelState.collectAsState()
-            LaunchedEffect(vm.indexMatchesLibrary, vm.index.entries, analysed, model) {
-                kotlinx.coroutines.delay(4000)
-                vm.refreshUtilities()
+            Box(Modifier.fillMaxWidth().padding(top = 22.dp), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { reordering = true }) { Text("Reorder", color = p.accent, fontSize = 17.sp) }
             }
-        }
-        val utilityKinds = UTILITY_KINDS.filter { !vm.utilities[it].isNullOrEmpty() }
-        items(utilityKinds, key = { "util:$it" }) { k ->
-            VirtualRow(vm, UTILITY_TITLES.getValue(k), UTILITY_ICONS.getValue(k)) { vm.utilityList(k) }
-        }
-        items(listOf(AlbumSpec.HIDDEN, AlbumSpec.RECENTLY_DELETED), key = { it.key }) { spec ->
-            AlbumRow(vm, spec, -1, locked = vm.settings.lockPrivateAlbums) { openAlbum(vm, activity, spec) }
         }
         if (vm.zone != "PrimarySync") {
             item {
@@ -277,6 +355,161 @@ fun AlbumsTab(vm: MainViewModel) {
         NewAlbumDialog(onDismiss = { newAlbum = false }) { name ->
             newAlbum = false
             vm.createAlbum(name)
+        }
+    }
+    if (reordering) {
+        var list by remember { mutableStateOf(order) }
+        AlertDialog(
+            onDismissRequest = { reordering = false },
+            title = { Text("Reorder") },
+            text = {
+                Column {
+                    Text("Drag to change the order of your collections.", color = p.secondaryLabel, fontSize = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                    ReorderColumn(list, key = { it.key }, onMove = { from, to ->
+                        list = list.toMutableList().apply { add(to, removeAt(from)) }
+                    }) { sec, _, handle ->
+                        Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(sec.title, color = p.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                            Icon(Icons.Filled.DragHandle, "Drag ${sec.title}", tint = p.secondaryLabel, modifier = handle.size(40.dp).padding(8.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { s.collectionsOrder = list.joinToString(",") { it.key }; reordering = false }) {
+                    Text("Done", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { list = CollectionSection.entries.toList() }) { Text("Reset") }
+            },
+            containerColor = p.background,
+        )
+    }
+}
+
+/** One button in Media Types or Utilities. */
+private class CollectionAction(val icon: ImageVector, val title: String, val onClick: () -> Unit)
+
+/** The Utilities buttons, in iPhone's order. */
+private fun utilityButtons(vm: MainViewModel, activity: FragmentActivity?): List<CollectionAction> {
+    fun virtual(title: String, build: () -> MediaList?): () -> Unit = {
+        val l = build()
+        if (l != null) vm.openList(l) else vm.toast("Still organising your library… ${(vm.index.progress * 100).toInt()}%")
+    }
+    val out = ArrayList<CollectionAction>()
+    out += CollectionAction(iconFor(AlbumSpec.RECENTLY_SAVED), "Recently Saved", { vm.openAlbum(AlbumSpec.RECENTLY_SAVED) })
+    out += CollectionAction(Icons.Outlined.Map, "Places", { vm.open(Route.Places) })
+    out += CollectionAction(Icons.Outlined.Edit, "Recently Edited", virtual("Recently Edited") { vm.recentlyEditedList() })
+    if (vm.settings.recentlyViewedEnabled) out += CollectionAction(Icons.Outlined.History, "Recently Viewed", virtual("Recently Viewed") { vm.recentlyViewedList() })
+    out += CollectionAction(Icons.Outlined.ContentCopy, "Duplicates", virtual("Duplicates") { vm.duplicatesList() })
+    out += CollectionAction(Icons.Outlined.ContentCopy, "Similar Photos", { vm.open(Route.Similar) })
+    out += CollectionAction(Icons.Outlined.AutoAwesome, "On This Day", virtual("On This Day") { vm.onThisDayList() })
+    for (k in UTILITY_KINDS) {
+        if (vm.utilities[k].isNullOrEmpty()) continue
+        val title = UTILITY_TITLES.getValue(k)
+        out += CollectionAction(iconFor(AlbumSpec.virtual(k, title, UTILITY_ICONS.getValue(k))), title, virtual(title) { vm.utilityList(k) })
+    }
+    out += CollectionAction(iconFor(AlbumSpec.HIDDEN), "Hidden", { openAlbum(vm, activity, AlbumSpec.HIDDEN) })
+    out += CollectionAction(iconFor(AlbumSpec.RECENTLY_DELETED), "Recently Deleted", { openAlbum(vm, activity, AlbumSpec.RECENTLY_DELETED) })
+    return out
+}
+
+/**
+ * A Collections section header like iOS 26's: the title (with a › when it opens a full view),
+ * anything extra, and the arrow that collapses the section to just its title.
+ */
+@Composable
+internal fun CollectionHeader(
+    title: String,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+    onOpen: (() -> Unit)? = null,
+    extra: @Composable () -> Unit = {},
+) {
+    val p = LocalPalette.current
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (collapsed) -90f else 0f, label = "collapse")
+    Row(
+        Modifier.staggerIn().fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 20.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = p.label)
+            if (onOpen != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.secondaryLabel,
+                    modifier = Modifier.padding(start = 2.dp).size(24.dp),
+                )
+            }
+        }
+        extra()
+        IconButton(onClick = onToggle) {
+            Icon(
+                Icons.Filled.KeyboardArrowDown, if (collapsed) "Expand $title" else "Collapse $title", tint = p.secondaryLabel,
+                modifier = Modifier.graphicsLayer { rotationZ = turn },
+            )
+        }
+    }
+}
+
+/** Media Types and Utilities: two rows of buttons that scroll sideways, as in iOS 26. */
+@Composable
+private fun CollectionButtonsRow(buttons: List<CollectionAction>, locked: Set<String> = emptySet()) {
+    val p = LocalPalette.current
+    val rows = if (buttons.size > 3) 2 else 1
+    LazyHorizontalGrid(
+        rows = GridCells.Fixed(rows),
+        contentPadding = PaddingValues(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().height(if (rows == 2) 122.dp else 56.dp),
+    ) {
+        items(buttons, key = { it.title }) { b ->
+            val icon = b.icon
+            val title = b.title
+            val onClick = b.onClick
+            Row(
+                Modifier.staggerIn().width(200.dp).fillMaxHeight().clip(RoundedCornerShape(14.dp)).pressScale()
+                    .clickable(onClick = onClick).background(p.card).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, null, tint = p.accent, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(title, color = p.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (title in locked) Icon(Icons.Filled.Lock, "Locked", tint = p.secondaryLabel, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+/** People & Pets: round faces that scroll sideways (made on this device). */
+@Composable
+private fun PeopleRow(vm: MainViewModel, tile: Dp) {
+    val p = LocalPalette.current
+    LaunchedEffect(vm.indexMatchesLibrary, vm.settings.aiPeople) { if (vm.people.isEmpty()) vm.refreshPeople() }
+    val people = vm.people.take(20)
+    if (people.isEmpty()) {
+        CollectionButtonsRow(listOf(CollectionAction(Icons.Outlined.Face, "People & Pets") { vm.open(Route.People) }))
+        return
+    }
+    val size = tile * 0.72f
+    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        items(people, key = { it.person.id }) { pp ->
+            Column(
+                Modifier.staggerIn().width(size).pressScale().clickable { vm.open(Route.Person(pp.person.id)) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PhotoById(vm, pp.coverAsset, Modifier.size(size).clip(CircleShape), crop = pp.coverBox)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    pp.person.displayName, color = if (pp.person.name.isBlank()) p.accent else p.label, fontSize = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

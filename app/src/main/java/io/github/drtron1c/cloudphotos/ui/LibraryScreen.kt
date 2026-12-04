@@ -56,7 +56,8 @@ import coil3.compose.AsyncImage
 import io.github.drtron1c.cloudphotos.photos.AlbumSpec
 import io.github.drtron1c.cloudphotos.photos.MediaList
 
-private val VIEWS = listOf("years" to "Years", "months" to "Months", "days" to "Days", "all" to "All Photos")
+/** iOS 26's Library views (iOS 18 dropped Days: a month opens in All, at that month). */
+private val VIEWS = listOf("years" to "Years", "months" to "Months", "all" to "All")
 private val FILTERS = listOf("all" to "All Items", "favourites" to "Favourites", "edited" to "Edited", "photos" to "Photos", "videos" to "Videos")
 private val SORTS = listOf("added" to "Recently Added", "captured" to "Date Captured")
 
@@ -64,12 +65,11 @@ private val SORTS = listOf("added" to "Recently Added", "captured" to "Date Capt
 fun LibraryTab(vm: MainViewModel, onUploadClick: () -> Unit) {
     val s = vm.settings
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val view = if (vm.offlineMode) "all" else s.libraryView
+    val view = if (vm.offlineMode) "all" else s.libraryView.let { if (it == "days") "all" else it }
     GlassHost(Modifier.fillMaxSize(), content = {
         when (view) {
             "years" -> PeriodsView(vm, byYear = true)
             "months" -> PeriodsView(vm, byYear = false)
-            "days" -> DaysView(vm)
             else -> AllPhotosView(vm, onUploadClick)
         }
     }) {
@@ -110,7 +110,6 @@ private fun FilterPill(vm: MainViewModel) {
             }
         }
     }
-    Spacer(Modifier.width(8.dp))
 }
 
 @Composable
@@ -126,11 +125,16 @@ private fun AllPhotosView(vm: MainViewModel, onUploadClick: () -> Unit) {
         IndexProgress(vm) { vm.settings.libraryFilter = "all"; vm.settings.librarySort = "captured" }
         return
     }
+    // A month picked in Months opens here, at that month (as on iPhone).
+    val plain = filter == "all" && !byAdded
+    val jump = vm.pendingJump?.takeIf { it.first == "all" }?.second?.takeIf { plain }
+    LaunchedEffect(vm.pendingJump) { if (vm.pendingJump?.first == "all") vm.pendingJump = null }
     PhotoGrid(
         vm = vm,
         list = list,
         isRoot = true,
         onBack = null,
+        jumpTo = jump,
         extraBottom = if (vm.offlineMode) 0.dp else 56.dp,
         headerActions = { if (!vm.offlineMode) FilterPill(vm) },
         onSelectingChanged = { vm.librarySelecting = it },
@@ -203,8 +207,8 @@ private fun PeriodsView(vm: MainViewModel, byYear: Boolean) {
                         vm.pendingJump = "months" to period.first
                         vm.settings.libraryView = "months"
                     } else {
-                        vm.pendingJump = "days" to period.first
-                        vm.settings.libraryView = "days"
+                        vm.pendingJump = "all" to period.first
+                        vm.settings.libraryView = "all"
                     }
                 }
             }
@@ -214,7 +218,6 @@ private fun PeriodsView(vm: MainViewModel, byYear: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (byYear) "Years" else "Months", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f))
-            AccountButton(vm)
         }
     }
 }
