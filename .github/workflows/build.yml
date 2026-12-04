@@ -182,6 +182,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: CloudPhotos-apk
+      - name: Free disk space for the emulator
+        # The runner image filled up: the emulator stopped with "Not enough space to create userdata partition".
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/node_modules || true
+          df -h /home/runner | tail -1
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -195,8 +200,7 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          # Emulator 37.3.10 stopped booting on GitHub's runners; 37.2.13 is the last one that did.
-          emulator-build: 16740729
+          disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/smoke.sh
       - name: Push smoke results
