@@ -184,6 +184,24 @@ fun SearchTab(vm: MainViewModel) {
             }
         }
 
+        // Your keywords and star ratings (kept on this device).
+        val keywords = vm.allKeywords
+        if (keywords.isNotEmpty()) {
+            Section("Keywords")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (k in keywords) Chip(k) { query = k; run(k) }
+            }
+        }
+        if (vm.tags.values.any { it.rating > 0 }) {
+            Section("Ratings")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (n in 5 downTo 1) {
+                    val q = "$n stars"
+                    Chip(if (n == 5) "★★★★★" else "★".repeat(n) + " or more") { query = q; run(q) }
+                }
+            }
+        }
+
         Section("Collections")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Memories") { vm.open(Route.Memories) }
