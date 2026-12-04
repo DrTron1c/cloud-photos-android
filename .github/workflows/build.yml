@@ -195,6 +195,8 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
+          # Emulator 37.3.10 stopped booting on GitHub's runners; 37.2.13 is the last one that did.
+          emulator-build: 16740729
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/smoke.sh
       - name: Push smoke results
