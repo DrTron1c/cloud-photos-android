@@ -264,7 +264,13 @@ class PlaybackExtrasOnDeviceTest {
             // 2) The video: seeking for a frame shows exactly that frame.
             val until = System.currentTimeMillis() + 10_000
             while (rule.runOnUiThread<Int> { player.playbackState } != Player.STATE_READY && System.currentTimeMillis() < until) Thread.sleep(50)
-            for (k in listOf(0, 1, 2, 3, 4, 5, 10, 29, 30, 31, 44, 45, 46, 59, 60, 61, 87, 88, 89)) {
+            // Opened, it shows frame 0. (ExoPlayer skips a seek to where it already is, so frame 0 is
+            // checked here, and again below by going back to it from far away, as scrubbing does.)
+            val first = System.currentTimeMillis() + 4000
+            while ((shown.get() < 0 || (images.get() > 0 && number.get() < 0)) && System.currentTimeMillis() < first) Thread.sleep(10)
+            if (shown.get() != times.firstOrNull()) problems += "$name opened: player showed the frame at ${shown.get()} µs, not ${times.firstOrNull()}"
+            if (images.get() > 0 && number.get() != 0) problems += "$name opened: player's picture is frame ${number.get()}"
+            for (k in listOf(1, 2, 3, 4, 5, 10, 29, 30, 31, 44, 45, 46, 59, 60, 61, 87, 88, 89, 0, 45, 0)) {
                 if (k >= times.size) continue
                 shown.set(-1)
                 number.set(-1)
