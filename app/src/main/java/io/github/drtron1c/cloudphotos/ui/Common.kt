@@ -1,5 +1,6 @@
 package io.github.drtron1c.cloudphotos.ui
 
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics

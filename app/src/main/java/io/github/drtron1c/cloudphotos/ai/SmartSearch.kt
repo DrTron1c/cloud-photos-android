@@ -243,6 +243,40 @@ class SmartSearch(private val context: Context, private val settings: AppSetting
     }
 
     /**
+     * iPhone's Utilities that need to know what a photo shows — Receipts, Handwriting,
+     * Illustrations, QR Codes, Documents and Identity Documents: each photo goes to the kind the
+     * model finds it most like, and only if that's clearly one of these rather than an everyday
+     * photo. All on this device (Hidden and Recently Deleted are never in the index).
+     */
+    suspend fun utilities(ids: Collection<String>): Map<String, List<String>> = withContext(Dispatchers.Default) {
+        val idx = index()
+        val m = model()
+        val prompts = listOf(
+            "receipts" to "a photo of a receipt", "receipts" to "a shop receipt with prices",
+            "handwriting" to "handwritten notes on paper", "handwriting" to "a photo of handwriting",
+            "illustrations" to "an illustration", "illustrations" to "a drawing", "illustrations" to "a cartoon",
+            "qr" to "a QR code",
+            "documents" to "a photo of a document", "documents" to "a printed page of text", "documents" to "a letter on paper",
+            "ids" to "a passport", "ids" to "a driving licence", "ids" to "an identity card",
+            "-" to "a photo of a person", "-" to "a photo of people", "-" to "a selfie", "-" to "a photo of food",
+            "-" to "a landscape", "-" to "a screenshot of a phone app", "-" to "a screenshot of a text message",
+            "-" to "a photo of a building", "-" to "a photo of a car", "-" to "a photo of a dog", "-" to "a photo of a cat",
+            "-" to "a meme", "-" to "a photo of a room", "-" to "a photo of a television screen", "-" to "a photo of clothes",
+        )
+        val q = prompts.map { m.embedText(it.second) }
+        val out = HashMap<String, MutableList<String>>()
+        for (id in ids) {
+            val e = idx[id] ?: continue
+            var best = -1
+            var bs = -1f
+            q.forEachIndexed { i, v -> val sc = e.similarity(v); if (sc > bs) { bs = sc; best = i } }
+            val kind = prompts[best].first
+            if (kind != "-" && bs >= UTILITY_SCORE) out.getOrPut(kind) { ArrayList() } += id
+        }
+        out
+    }
+
+    /**
      * Similar photos (bursts, retakes): runs of photos taken close together that look almost the
      * same. [ordered] is the library in date order with each photo's time.
      */
@@ -301,6 +335,7 @@ class SmartSearch(private val context: Context, private val settings: AppSetting
         private const val MAX_RESULTS = 1500
         private const val FALLBACK_RESULTS = 24
         private const val PET_SCORE = 0.2f
+        private const val UTILITY_SCORE = 0.21f
         /** Nearly the same picture (MobileCLIP image to image), taken within 20 minutes. */
         private const val SIMILAR_SCORE = 0.92f
         private const val SIMILAR_WINDOW_MS = 20 * 60_000L

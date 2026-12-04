@@ -38,7 +38,14 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BurstMode
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -66,6 +73,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +120,13 @@ fun iconFor(spec: AlbumSpec): ImageVector = when (spec.icon) {
     "search" -> Icons.Outlined.Search
     "people" -> Icons.Outlined.Face
     "place" -> Icons.Outlined.Map
+    "days" -> Icons.Outlined.CalendarToday
+    "receipts" -> Icons.Outlined.Receipt
+    "handwriting" -> Icons.Outlined.Draw
+    "illustrations" -> Icons.Outlined.Palette
+    "qr" -> Icons.Outlined.QrCode2
+    "documents" -> Icons.Outlined.Description
+    "ids" -> Icons.Outlined.Badge
     else -> Icons.Outlined.Image
 }
 
@@ -160,6 +175,9 @@ fun AlbumsTab(vm: MainViewModel) {
                 AccountButton(vm)
             }
         }
+        // Pinned Collections and Recent Days, as on iPhone.
+        item { PinnedCollections(vm, activity, tile * 0.8f) }
+        item { RecentDays(vm, tile * 0.8f) }
         // Memories, People & Pets, Places — made on this device.
         item { LaunchedEffect(vm.indexMatchesLibrary, vm.index.entries) { vm.refreshMemories() } }
         if (vm.memories.isNotEmpty()) {
@@ -226,6 +244,21 @@ fun AlbumsTab(vm: MainViewModel) {
             AlbumRow(vm, AlbumSpec.virtual("similar", "Similar Photos", "duplicates"), -1, locked = false) { vm.open(Route.Similar) }
         }
         item { VirtualRow(vm, "On This Day", "onthisday") { vm.onThisDayList() } }
+        // Receipts, Handwriting, Illustrations, QR Codes, Documents, Identity Documents — sorted on this
+        // device by Smart Search (never Hidden or Recently Deleted; nothing leaves the device).
+        item {
+            // Re-sorted once Smart Search has been quiet for a few seconds (not on every photo it analyses).
+            val analysed by vm.smart.indexed.collectAsState()
+            val model by vm.smart.modelState.collectAsState()
+            LaunchedEffect(vm.indexMatchesLibrary, vm.index.entries, analysed, model) {
+                kotlinx.coroutines.delay(4000)
+                vm.refreshUtilities()
+            }
+        }
+        val utilityKinds = UTILITY_KINDS.filter { !vm.utilities[it].isNullOrEmpty() }
+        items(utilityKinds, key = { "util:$it" }) { k ->
+            VirtualRow(vm, UTILITY_TITLES.getValue(k), UTILITY_ICONS.getValue(k)) { vm.utilityList(k) }
+        }
         items(listOf(AlbumSpec.HIDDEN, AlbumSpec.RECENTLY_DELETED), key = { it.key }) { spec ->
             AlbumRow(vm, spec, -1, locked = vm.settings.lockPrivateAlbums) { openAlbum(vm, activity, spec) }
         }
@@ -288,7 +321,7 @@ private fun CollectionButton(icon: ImageVector, title: String, modifier: Modifie
 }
 
 @Composable
-private fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
+internal fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
     val p = LocalPalette.current
     Column(Modifier.staggerIn()) {
         Spacer(Modifier.height(18.dp))
@@ -381,7 +414,7 @@ private fun AlbumRow(vm: MainViewModel, spec: AlbumSpec, count: Int, locked: Boo
 private fun VirtualRow(vm: MainViewModel, title: String, icon: String, build: () -> MediaList?) {
     val p = LocalPalette.current
     val ready = vm.indexMatchesLibrary
-    val count = remember(ready, vm.index.entries, vm.recentlyViewed) { if (ready) build()?.count ?: -1 else -1 }
+    val count = remember(ready, vm.index.entries, vm.recentlyViewed, vm.utilities) { if (ready) build()?.count ?: -1 else -1 }
     Row(
         Modifier.staggerIn().fillMaxWidth()
             .clickable {

@@ -71,6 +71,7 @@ val LocalPalette = staticCompositionLocalOf { LightPalette }
  * The app's typeface: Inter (open licence, see assets/licenses), the closest free match for the
  * San Francisco look of iPhone apps — one variable font covering every weight.
  */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private fun inter(weight: FontWeight) =
     Font(R.font.inter, weight = weight, style = FontStyle.Normal, variationSettings = FontVariation.Settings(weight, FontStyle.Normal))
 

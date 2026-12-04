@@ -129,6 +129,17 @@ class ExportRequest(val title: String, val assets: List<Asset>, val list: MediaL
 /** Marks drags that start in Cloud Photos (so dropping them back in doesn't re-upload). */
 val DRAG_FROM_HERE = Any()
 
+/** The on-device Utilities collections, in iPhone's order. */
+val UTILITY_KINDS = listOf("receipts", "handwriting", "illustrations", "qr", "documents", "ids")
+val UTILITY_TITLES = mapOf(
+    "receipts" to "Receipts", "handwriting" to "Handwriting", "illustrations" to "Illustrations",
+    "qr" to "QR Codes", "documents" to "Documents", "ids" to "Identity Documents",
+)
+val UTILITY_ICONS = mapOf(
+    "receipts" to "receipts", "handwriting" to "handwriting", "illustrations" to "illustrations",
+    "qr" to "qr", "documents" to "documents", "ids" to "ids",
+)
+
 /** The photo's thumbnail under your finger while dragging it to another app. */
 class ThumbShadow(view: android.view.View, private val bmp: Bitmap) : android.view.View.DragShadowBuilder(view) {
     private val side = (view.resources.displayMetrics.density * 120).toInt()
@@ -1414,6 +1425,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val p = people.firstOrNull { it.person.id == id } ?: return null
         return idsList("person:$id", p.person.name.ifBlank { "Person" }, p.assetIds, "people", keepOrder = false)
     }
+
+    /** Receipts, Handwriting, Illustrations, QR Codes, Documents, Identity Documents (on-device; see SmartSearch.utilities). */
+    var utilities by mutableStateOf<Map<String, List<String>>>(emptyMap())
+        private set
+    private var utilitiesFor: Any? = null
+
+    fun refreshUtilities() {
+        if (!indexMatchesLibrary || !smartReady) return
+        val entries = index.entries
+        val key = entries to smart.indexed.value
+        if (utilitiesFor == key) return
+        utilitiesFor = key
+        viewModelScope.launch {
+            try {
+                utilities = smart.utilities(entries.filter { !it.video }.map { it.id })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                utilitiesFor = null
+            }
+        }
+    }
+
+    fun utilityList(kind: String): MediaList? {
+        val ids = utilities[kind] ?: return null
+        return idsList("util:$kind", UTILITY_TITLES[kind] ?: kind, ids, UTILITY_ICONS[kind] ?: "photo", keepOrder = false)
+    }
+
+    /** Recent Days, as on iPhone: the latest days with photos, newest first, each with its photos. */
+    fun recentDays(max: Int = 14): List<Pair<java.time.LocalDate, List<String>>> {
+        if (!indexMatchesLibrary) return emptyList()
+        val byDay = LinkedHashMap<java.time.LocalDate, MutableList<String>>()
+        for (e in index.entries.sortedByDescending { it.date }) {
+            if (e.date <= 0) continue
+            val d = java.time.Instant.ofEpochMilli(e.date).atZone(zoneId).toLocalDate()
+            if (d !in byDay && byDay.size >= max) break
+            byDay.getOrPut(d) { ArrayList() } += e.id
+        }
+        return byDay.entries.map { it.key to it.value }
+    }
+
+    /** "Today", "Yesterday", "Wednesday", "2 December", "2 December 2025". */
+    fun dayTitle(d: java.time.LocalDate): String {
+        val today = java.time.LocalDate.now(zoneId)
+        return when {
+            d == today -> "Today"
+            d == today.minusDays(1) -> "Yesterday"
+            d.isAfter(today.minusDays(7)) -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+            d.year == today.year -> d.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM"))
+            else -> d.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy"))
+        }
+    }
+
+    fun dayList(d: java.time.LocalDate, ids: List<String>): MediaList? = idsList("day:$d", dayTitle(d), ids, "days", keepOrder = false)
 
     fun petList(kind: String): MediaList? {
         val ids = pets[kind] ?: return null

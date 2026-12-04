@@ -46,6 +46,7 @@ object Keys {
     const val LIBRARY_FILTER = "library_filter"
     const val LIBRARY_SORT = "library_sort"
     const val RECENT_SEARCHES = "recent_searches"
+    const val PINNED = "pinned_collections"
     const val CUSTOM_NAME = "custom_name"
     const val HIDE_ORIGINAL_ICON = "hide_original_icon"
     const val COMPANION_STATUS = "companion_status"
@@ -133,6 +134,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var libraryFilter by str(Keys.LIBRARY_FILTER, "all")
     /** "captured" (Date Captured, as iPhone's default) or "added" (Recently Added). */
     var librarySort by str(Keys.LIBRARY_SORT, "captured")
+    /** Pinned Collections at the top of Collections, in order (as on iPhone; Modify changes them). */
+    var pinnedCollections by str(Keys.PINNED, "favourites,recent_saved,places,videos,screenshots")
     /** Your last searches, newest first, one per line (on this device only). */
     var recentSearches by str(Keys.RECENT_SEARCHES, "")
 

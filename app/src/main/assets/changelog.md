@@ -3,6 +3,9 @@
 ## Build 25 · Closer to iPhone
 - **Frame-by-frame scrubbing** — every slot in the frame strip shows exactly its own frame, and the video shows exactly the frame under the playhead (checked frame by frame on iPhone-style videos). Much calmer to use: once zoomed in to single frames it stays zoomed until a moment after you let go, so a slightly quick move goes a frame or two, never seconds; the strip's length follows the video's like iPhone's (about 2 seconds a slot), frames are wider, and a finger resting between two frames no longer flickers.
 - **Library and Collections** — as in iOS 26: the floating bar holds Library and Collections, with Search as its own round button beside it, and the Albums tab is now Collections.
+- **Pinned Collections** — at the top of Collections: Favourites, Recently Saved, Places, Videos and Screenshots to start with; Modify pins or unpins any album, media type, utility, People & Pets, Memories, Hidden or Recently Deleted (those two never show a cover picture).
+- **Recent Days** — your last two weeks, a tile per day (Today, Yesterday, then the day).
+- **Receipts, Handwriting, Illustrations, QR Codes, Documents, Identity Documents** — new Utilities, sorted on this device by Smart Search like iPhone's. Hidden and Recently Deleted are never looked at, and nothing about your photos leaves the device.
 - **Looks like iPhone** — a San Francisco-style typeface (Inter) with iPhone's tighter letter spacing throughout, an iPhone-style search field, and your account (initials) at the top right where Settings opens — like the profile button in Photos.
 - **Sort** — the ↑↓ menu now sorts by Recently Added or Date Captured, as well as filtering.
 - **Show Selected** — while selecting, ••• › Show Selected shows just what you've picked, so you can look it over and untick any before sharing or deleting (iOS 27).
