@@ -623,6 +623,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Library filter (Favourites / Edited / Photos / Videos). Null = whole library. */
+    /** The library in the order photos were added to iCloud (iPhone's "Recently Added" sort), with [filter] applied. */
+    fun libraryByAdded(filter: String): MediaList? {
+        val keep: (IndexEntry) -> Boolean = when (filter) {
+            "favourites" -> { e -> e.favourite }
+            "videos" -> { e -> e.video }
+            "photos" -> { e -> !e.video }
+            "edited" -> { e -> e.edited }
+            else -> { _ -> true }
+        }
+        return virtualList("sort:added:$filter", "Library", order = { m -> m.sortedWith(compareBy({ it.value.added }, { it.value.date })) }, filter = keep)
+    }
+
+    /** Remembers a search for the Search tab's "Recent" list (the last ten; on this device only). */
+    fun rememberSearch(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        val list = listOf(q) + settings.recentSearches.lines().filter { it.isNotBlank() && !it.equals(q, ignoreCase = true) }
+        settings.recentSearches = list.take(10).joinToString("\n")
+        recentSearches = settings.recentSearches.lines().filter { it.isNotBlank() }
+    }
+
+    fun clearRecentSearches() {
+        settings.recentSearches = ""
+        recentSearches = emptyList()
+    }
+
+    var recentSearches by mutableStateOf(settings.recentSearches.lines().filter { it.isNotBlank() })
+        private set
+
     fun filteredLibrary(filter: String): MediaList? = when (filter) {
         "favourites" -> list(AlbumSpec.FAVORITES)
         "videos" -> list(AlbumSpec.VIDEOS)
@@ -1198,6 +1227,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 busy = null
                 expectingExternal = true
                 onReady(Intent.createChooser(intent, null))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                busy = null
+                toast(friendly(e))
+            }
+        }
+    }
+
+    /** "Use as Wallpaper" — hands the photo to Android's wallpaper (and other "Set as") choices. */
+    fun useAsWallpaper(asset: Asset, onReady: (Intent) -> Unit) {
+        viewModelScope.launch {
+            try {
+                busy = "Preparing…"
+                val intent = graph.media.useAsIntent(asset)
+                busy = null
+                expectingExternal = true
+                onReady(Intent.createChooser(intent, "Use as"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                busy = null
+                toast(friendly(e))
+            }
+        }
+    }
+
+    /** Print — Android's print screen (a printer, or Save as PDF), the photo fitted to the page. */
+    fun print(asset: Asset, activity: android.app.Activity) {
+        viewModelScope.launch {
+            try {
+                busy = "Preparing…"
+                val file = graph.media.printableFile(asset)
+                busy = null
+                expectingExternal = true
+                androidx.print.PrintHelper(activity).apply { scaleMode = androidx.print.PrintHelper.SCALE_MODE_FIT }
+                    .printBitmap(asset.filename.ifBlank { "Photo" }, android.net.Uri.fromFile(file))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

@@ -1,5 +1,7 @@
 package io.github.drtron1c.cloudphotos.ui
 
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Wallpaper
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
@@ -529,6 +531,18 @@ fun ViewerScreen(
                                         text = { Text("Add to Album") },
                                         leadingIcon = { Icon(Icons.Outlined.Collections, null) },
                                         onClick = { menu = false; addToAlbum = current },
+                                    )
+                                }
+                                if (!current.isVideo && online) {
+                                    DropdownMenuItem(
+                                        text = { Text("Use as Wallpaper") },
+                                        leadingIcon = { Icon(Icons.Outlined.Wallpaper, null) },
+                                        onClick = { menu = false; vm.useAsWallpaper(current) { context.startActivity(it) } },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Print") },
+                                        leadingIcon = { Icon(Icons.Outlined.Print, null) },
+                                        onClick = { menu = false; (context.findActivity())?.let { vm.print(current, it) } },
                                     )
                                 }
                                 if (!current.isVideo) {
@@ -1324,7 +1338,7 @@ private fun VideoControls(
                         )
                         if (vm.canUpload) {
                             DropdownMenuItem(
-                                text = { Text("Save Frame to Library") },
+                                text = { Text("Save Frame as Photo") },
                                 leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) },
                                 onClick = { more = false; onSaveFrame(true) },
                             )

@@ -58,6 +58,7 @@ import io.github.drtron1c.cloudphotos.photos.MediaList
 
 private val VIEWS = listOf("years" to "Years", "months" to "Months", "days" to "Days", "all" to "All Photos")
 private val FILTERS = listOf("all" to "All Items", "favourites" to "Favourites", "edited" to "Edited", "photos" to "Photos", "videos" to "Videos")
+private val SORTS = listOf("added" to "Recently Added", "captured" to "Date Captured")
 
 @Composable
 fun LibraryTab(vm: MainViewModel, onUploadClick: () -> Unit) {
@@ -87,9 +88,20 @@ fun LibraryTab(vm: MainViewModel, onUploadClick: () -> Unit) {
 private fun FilterPill(vm: MainViewModel) {
     var open by remember { mutableStateOf(false) }
     val current = vm.settings.libraryFilter
+    val sort = vm.settings.librarySort
+    // Sort and filter in one menu, as on iPhone (the ↑↓ button).
     Box {
         Pill(icon = Icons.Outlined.FilterList, onClick = { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text("Sort", color = LocalPalette.current.secondaryLabel, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
+            for ((key, title) in SORTS) {
+                DropdownMenuItem(
+                    text = { Text(if (key == sort) "✓  $title" else "     $title") },
+                    onClick = { open = false; vm.settings.librarySort = key },
+                )
+            }
+            androidx.compose.material3.HorizontalDivider(color = LocalPalette.current.separator)
+            Text("Filter", color = LocalPalette.current.secondaryLabel, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
             for ((key, title) in FILTERS) {
                 DropdownMenuItem(
                     text = { Text(if (key == current) "✓  $title" else "     $title") },
@@ -104,10 +116,14 @@ private fun FilterPill(vm: MainViewModel) {
 @Composable
 private fun AllPhotosView(vm: MainViewModel, onUploadClick: () -> Unit) {
     val filter = vm.settings.libraryFilter
-    val list: MediaList? = if (filter == "all" || vm.offlineMode) vm.list(AlbumSpec.LIBRARY)
-    else remember(filter, vm.index.entries, vm.indexMatchesLibrary, vm.settings.newestOnTop) { vm.filteredLibrary(filter) }
+    val byAdded = vm.settings.librarySort == "added" && !vm.offlineMode
+    val list: MediaList? = when {
+        byAdded -> remember(filter, vm.index.entries, vm.indexMatchesLibrary, vm.settings.newestOnTop) { vm.libraryByAdded(filter) }
+        filter == "all" || vm.offlineMode -> vm.list(AlbumSpec.LIBRARY)
+        else -> remember(filter, vm.index.entries, vm.indexMatchesLibrary, vm.settings.newestOnTop) { vm.filteredLibrary(filter) }
+    }
     if (list == null) {
-        IndexProgress(vm) { vm.settings.libraryFilter = "all" }
+        IndexProgress(vm) { vm.settings.libraryFilter = "all"; vm.settings.librarySort = "captured" }
         return
     }
     PhotoGrid(
@@ -198,7 +214,7 @@ private fun PeriodsView(vm: MainViewModel, byYear: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (byYear) "Years" else "Months", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f))
-            Pill(icon = Icons.Filled.Settings, onDark = false, onClick = { vm.open(Route.Settings) })
+            AccountButton(vm)
         }
     }
 }

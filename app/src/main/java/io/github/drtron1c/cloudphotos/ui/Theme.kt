@@ -8,7 +8,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import io.github.drtron1c.cloudphotos.R
 import io.github.drtron1c.cloudphotos.settings.AppSettings
 
 /** iOS-flavoured system colours. */
@@ -57,6 +67,33 @@ val DarkPalette = Palette(
 
 val LocalPalette = staticCompositionLocalOf { LightPalette }
 
+/**
+ * The app's typeface: Inter (open licence, see assets/licenses), the closest free match for the
+ * San Francisco look of iPhone apps — one variable font covering every weight.
+ */
+private fun inter(weight: FontWeight) =
+    Font(R.font.inter, weight = weight, style = FontStyle.Normal, variationSettings = FontVariation.Settings(weight, FontStyle.Normal))
+
+val AppFont = FontFamily(
+    inter(FontWeight.Light), inter(FontWeight.Normal), inter(FontWeight.Medium),
+    inter(FontWeight.SemiBold), inter(FontWeight.Bold), inter(FontWeight.ExtraBold), inter(FontWeight.Black),
+)
+
+/**
+ * Every text style in that typeface, with iPhone-like tight letter spacing (Android's default is
+ * wide) and line heights that follow the size.
+ */
+private val AppTypography: Typography = Typography().let { t ->
+    fun TextStyle.apple() = copy(fontFamily = AppFont, letterSpacing = (-0.2).sp, lineHeight = TextUnit.Unspecified)
+    Typography(
+        displayLarge = t.displayLarge.apple(), displayMedium = t.displayMedium.apple(), displaySmall = t.displaySmall.apple(),
+        headlineLarge = t.headlineLarge.apple(), headlineMedium = t.headlineMedium.apple(), headlineSmall = t.headlineSmall.apple(),
+        titleLarge = t.titleLarge.apple(), titleMedium = t.titleMedium.apple(), titleSmall = t.titleSmall.apple(),
+        bodyLarge = t.bodyLarge.apple(), bodyMedium = t.bodyMedium.apple(), bodySmall = t.bodySmall.apple(),
+        labelLarge = t.labelLarge.apple(), labelMedium = t.labelMedium.apple(), labelSmall = t.labelSmall.apple(),
+    )
+}
+
 @Composable
 fun isDarkTheme(mode: String): Boolean = when (mode) {
     "light" -> false
@@ -86,7 +123,7 @@ fun CloudPhotosTheme(themeMode: String = "system", accentIndex: Int = 0, content
         )
     }
     CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = scheme) {
+        MaterialTheme(colorScheme = scheme, typography = AppTypography) {
             // Every tappable thing springs and highlights when pressed (instead of Android's ripple).
             CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides PressIndication, content = content)
         }

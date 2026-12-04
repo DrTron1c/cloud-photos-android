@@ -1,5 +1,16 @@
 # Cloud Photos change log
 
+## Build 25 · Closer to iPhone
+- **Frame-by-frame scrubbing** — every slot in the frame strip shows exactly its own frame, and the video shows exactly the frame under the playhead (checked frame by frame on iPhone-style videos). Much calmer to use: once zoomed in to single frames it stays zoomed until a moment after you let go, so a slightly quick move goes a frame or two, never seconds; the strip's length follows the video's like iPhone's (about 2 seconds a slot), frames are wider, and a finger resting between two frames no longer flickers.
+- **Library and Collections** — as in iOS 26: the floating bar holds Library and Collections, with Search as its own round button beside it, and the Albums tab is now Collections.
+- **Looks like iPhone** — a San Francisco-style typeface (Inter) with iPhone's tighter letter spacing throughout, an iPhone-style search field, and your account (initials) at the top right where Settings opens — like the profile button in Photos.
+- **Sort** — the ↑↓ menu now sorts by Recently Added or Date Captured, as well as filtering.
+- **Show Selected** — while selecting, ••• › Show Selected shows just what you've picked, so you can look it over and untick any before sharing or deleting (iOS 27).
+- **Recent Searches** — your last searches under the search field (kept on this device only), with Clear.
+- **Use as Wallpaper and Print** — in a photo's ••• menu.
+- **Save Frame as Photo** — the video ••• menu's Save Frame to Library is now Save Frame as Photo, as in iOS 27.
+- **Recently Deleted** — each item shows how many days are left before it's gone for good.
+
 ## Build 24 · Memories, People & Pets, Places and big-screen mode
 - **Memories** — trips, big days, seasons, years and On This Day, made on this device, played with music (three built-in tracks or your own song). Optional morning **On This Day** reminder.
 - **People & Pets** — faces found and grouped on the device; name people, merge, hide. Search “Anna beach 2025”. Dogs and cats found by Smart Search.

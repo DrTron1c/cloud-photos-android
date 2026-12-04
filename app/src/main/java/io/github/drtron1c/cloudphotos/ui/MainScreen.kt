@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -464,27 +465,36 @@ private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
     val p = LocalPalette.current
     val glass = LocalGlassEnabled.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val tabs = listOf(Tab.Library to Icons.Filled.PhotoLibrary, Tab.Albums to Icons.Filled.Collections, Tab.Search to Icons.Filled.Search)
-    val index = tabs.indexOfFirst { it.first == vm.tab }.coerceAtLeast(0)
-    // The selection capsule glides to the tab you pick, with a little overshoot.
+    // Like iOS 26: Library and Collections share one floating bar; Search is its own round button beside it.
+    val tabs = listOf(Tab.Library to Icons.Filled.PhotoLibrary, Tab.Albums to Icons.Filled.Collections)
+    val index = tabs.indexOfFirst { it.first == vm.tab }
+    // The selection capsule glides to the tab you pick, with a little overshoot (and fades while Search is open).
     val slot by androidx.compose.animation.core.animateFloatAsState(
-        index.toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 420f), label = "tab",
+        index.coerceAtLeast(0).toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 420f), label = "tab",
     )
-    Box(modifier.fillMaxWidth()) {
-        GlassBar(navBottom) {
+    val shown by androidx.compose.animation.core.animateFloatAsState(if (index >= 0) 1f else 0f, tween(200), label = "tabSel")
+    fun pick(tab: Tab) {
+        if (vm.tab != tab && vm.settings.haptics) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        vm.selectTab(tab)
+    }
+    Row(
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = navBottom + 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+    ) {
+        GlassSurface(Modifier.weight(1f, fill = false).widthIn(max = 420.dp).fillMaxWidth(), cornerRadius = null, elevation = 10.dp) {
             Row(
                 Modifier
                     .fillMaxWidth()
                     .height(TAB_BAR_HEIGHT.dp)
-                    .padding(horizontal = 6.dp)
+                    .padding(horizontal = 5.dp)
                     .drawBehind {
-                        if (!glass) return@drawBehind
                         val w = size.width / tabs.size
-                        val cw = minOf(w - 8.dp.toPx(), 92.dp.toPx())
-                        val ch = size.height - 12.dp.toPx()
+                        val cw = w - 4.dp.toPx()
+                        val ch = size.height - 10.dp.toPx()
                         val cx = w * (slot + 0.5f)
                         drawRoundRect(
-                            p.accent.copy(alpha = 0.14f),
+                            (if (glass) p.accent.copy(alpha = 0.14f) else p.label.copy(alpha = 0.08f)).copy(alpha = (if (glass) 0.14f else 0.08f) * shown),
                             topLeft = androidx.compose.ui.geometry.Offset(cx - cw / 2, (size.height - ch) / 2),
                             size = androidx.compose.ui.geometry.Size(cw, ch),
                             cornerRadius = androidx.compose.ui.geometry.CornerRadius(ch / 2),
@@ -493,14 +503,32 @@ private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for ((tab, icon) in tabs) {
-                    TabItem(icon, tab.name, labels, vm.tab == tab, Modifier.weight(1f)) {
-                        if (vm.tab != tab && vm.settings.haptics) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                        vm.selectTab(tab)
-                    }
+                    TabItem(icon, tabTitle(tab), labels, vm.tab == tab, Modifier.weight(1f)) { pick(tab) }
                 }
             }
         }
+        val searching = vm.tab == Tab.Search
+        GlassSurface(Modifier.size(TAB_BAR_HEIGHT.dp), cornerRadius = null, elevation = 10.dp) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pressScale(0.88f)
+                    .clickable(interactionSource = null, indication = null) { pick(Tab.Search) }
+                    .background(if (searching) (if (glass) p.accent.copy(alpha = 0.14f) else p.label.copy(alpha = 0.08f)) else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                val tint by androidx.compose.animation.animateColorAsState(if (searching) p.accent else p.label, tween(220), label = "searchTint")
+                Icon(Icons.Filled.Search, "Search", tint = tint, modifier = Modifier.size(26.dp))
+            }
+        }
     }
+}
+
+/** What a tab is called (the Albums tab is "Collections", as in iOS 18 and later). */
+fun tabTitle(tab: Tab): String = when (tab) {
+    Tab.Library -> "Library"
+    Tab.Albums -> "Collections"
+    Tab.Search -> "Search"
 }
 
 @Composable

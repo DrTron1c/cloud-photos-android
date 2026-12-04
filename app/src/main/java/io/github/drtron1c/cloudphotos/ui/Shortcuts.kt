@@ -64,7 +64,7 @@ val SHORTCUT_GROUPS: List<Pair<String, List<Shortcut>>> = listOf(
     "Anywhere" to listOf(
         Shortcut("Search", "Ctrl+F or /", KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON),
         Shortcut("Library", "Ctrl+1", KeyEvent.KEYCODE_1, KeyEvent.META_CTRL_ON),
-        Shortcut("Albums", "Ctrl+2", KeyEvent.KEYCODE_2, KeyEvent.META_CTRL_ON),
+        Shortcut("Collections", "Ctrl+2", KeyEvent.KEYCODE_2, KeyEvent.META_CTRL_ON),
         Shortcut("Search tab", "Ctrl+3", KeyEvent.KEYCODE_3, KeyEvent.META_CTRL_ON),
         Shortcut("Memories", "Ctrl+M", KeyEvent.KEYCODE_M, KeyEvent.META_CTRL_ON),
         Shortcut("Settings", "Ctrl+,", KeyEvent.KEYCODE_COMMA, KeyEvent.META_CTRL_ON),

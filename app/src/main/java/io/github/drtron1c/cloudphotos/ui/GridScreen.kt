@@ -1,5 +1,6 @@
 package io.github.drtron1c.cloudphotos.ui
 
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -177,8 +178,11 @@ fun PhotoGrid(
     var menu by remember { mutableStateOf(false) }
     var addToAlbum by remember { mutableStateOf<List<Asset>?>(null) }
     var addToShared by remember { mutableStateOf<List<Asset>?>(null) }
+    // "Show Selected" (iOS 27): look over just what you've picked, and untick any you don't want.
+    var reviewing by remember { mutableStateOf(false) }
     fun endSelection() {
         selecting = false
+        reviewing = false
         selected.clear()
         onSelectingChanged(false)
     }
@@ -377,6 +381,7 @@ fun PhotoGrid(
                                 asset = asset,
                                 listKey = list.key,
                                 dense = columns >= 9,
+                                daysLeft = list.spec.kind == AlbumKind.Deleted,
                                 selecting = selecting,
                                 isSelected = asset != null && selected.containsKey(asset.id),
                                 onClick = {
@@ -410,6 +415,7 @@ fun PhotoGrid(
                                         asset = asset,
                                         listKey = list.key,
                                         dense = columns >= 9,
+                                        daysLeft = list.spec.kind == AlbumKind.Deleted,
                                         selecting = selecting,
                                         isSelected = asset != null && selected.containsKey(asset.id),
                                         onClick = {
@@ -505,7 +511,7 @@ fun PhotoGrid(
                         Pill(text = "Select", onClick = { selecting = true })
                         if (isRoot) {
                             Spacer(Modifier.width(8.dp))
-                            Pill(icon = Icons.Filled.Settings, onClick = { vm.open(Route.Settings) })
+                            AccountButton(vm)
                         }
                     }
                 }
@@ -515,6 +521,40 @@ fun PhotoGrid(
         if (count == 0 && onBack != null) {
             Row(Modifier.padding(top = statusTop + 8.dp, start = 14.dp)) {
                 Pill(icon = Icons.AutoMirrored.Filled.ArrowBackIos, onDark = false, onClick = onBack)
+            }
+        }
+
+        // Show Selected: only the picked items, in date order; tap one to untick it (it stays, faded, so
+        // you can tick it again), Done goes back to everything.
+        AnimatedVisibility(
+            visible = selecting && reviewing,
+            enter = fadeIn(tween(200)) + androidx.compose.animation.slideInVertically(tween(320, easing = Motion.IosEase)) { it / 10 },
+            exit = fadeOut(tween(160)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val review = remember { selected.values.sortedBy { it.date } }
+            Box(Modifier.fillMaxSize().background(p.background)) {
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(top = statusTop + 64.dp, bottom = bottomReserve + TAB_BAR_HEIGHT.dp + 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(review.size, key = { review[it].id }) { i ->
+                        val a = review[i]
+                        GridCell(vm, a, "review", dense = columns > 5, selecting = true, isSelected = selected.containsKey(a.id)) {
+                            if (selected.containsKey(a.id)) selected.remove(a.id) else selected[a.id] = a
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = statusTop + 8.dp, start = 18.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Selected", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f))
+                    Pill(text = "Done", onClick = { reviewing = false })
+                }
             }
         }
 
@@ -556,6 +596,13 @@ fun PhotoGrid(
                                 Icon(Icons.Outlined.MoreHoriz, "More", tint = tint)
                             }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (!reviewing) {
+                                    DropdownMenuItem(
+                                        text = { Text("Show Selected") },
+                                        leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) },
+                                        onClick = { menu = false; reviewing = true },
+                                    )
+                                }
                                 if (editable) {
                                     val allFav = chosen.all { it.isFavorite }
                                     DropdownMenuItem(
@@ -698,6 +745,7 @@ private fun GridCell(
     asset: Asset?,
     listKey: String,
     dense: Boolean,
+    daysLeft: Boolean = false,
     selecting: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
@@ -738,6 +786,17 @@ private fun GridCell(
                         fontWeight = FontWeight.SemiBold,
                         style = shadow,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
+                    )
+                }
+                // Recently Deleted: how long until it's gone for good, as on iPhone ("29 days").
+                if (daysLeft) asset.daysLeft()?.let { d ->
+                    Text(
+                        if (d == 1) "1 day" else "$d days",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = shadow,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp),
                     )
                 }
                 if (asset.isFavorite && !selecting && s.showFavouriteBadges) {

@@ -44,6 +44,8 @@ object Keys {
     const val HAPTICS = "haptics"
     const val CONFIRM_DELETE = "confirm_delete"
     const val LIBRARY_FILTER = "library_filter"
+    const val LIBRARY_SORT = "library_sort"
+    const val RECENT_SEARCHES = "recent_searches"
     const val CUSTOM_NAME = "custom_name"
     const val HIDE_ORIGINAL_ICON = "hide_original_icon"
     const val COMPANION_STATUS = "companion_status"
@@ -129,6 +131,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     var libraryView by str(Keys.LIBRARY_VIEW, "all")
     /** "all", "favourites", "edited", "photos" or "videos". */
     var libraryFilter by str(Keys.LIBRARY_FILTER, "all")
+    /** "captured" (Date Captured, as iPhone's default) or "added" (Recently Added). */
+    var librarySort by str(Keys.LIBRARY_SORT, "captured")
+    /** Your last searches, newest first, one per line (on this device only). */
+    var recentSearches by str(Keys.RECENT_SEARCHES, "")
 
     var autoplayVideos by bool(Keys.AUTOPLAY, true)
     var loopVideos by bool(Keys.LOOP, false)

@@ -1,5 +1,9 @@
 package io.github.drtron1c.cloudphotos.ui
 
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.shadow
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -121,6 +125,36 @@ fun Pill(
     ) {
         if (icon != null) Icon(icon, text, tint = fg, modifier = Modifier.size(20.dp))
         if (text != null) Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * Your account, as iPhone's Photos shows it at the top right: a round button with your initials
+ * (from your Apple Account name), opening Settings.
+ */
+@Composable
+fun AccountButton(vm: MainViewModel, modifier: Modifier = Modifier) {
+    val name = vm.fullName.orEmpty().trim()
+    val initials = name.split(Regex("\\s+")).filter { it.isNotEmpty() }.let { parts ->
+        when {
+            parts.size >= 2 -> "${parts.first().first()}${parts.last().first()}"
+            parts.size == 1 -> parts.first().take(1)
+            else -> vm.appleId.orEmpty().take(1)
+        }
+    }.uppercase()
+    Box(
+        modifier
+            .size(36.dp)
+            .pressScale(0.9f)
+            .shadow(3.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(Color(0xFFA5A9B3), Color(0xFF858A94))))
+            .clickable(interactionSource = null, indication = null) { vm.open(Route.Settings) }
+            .semantics { contentDescription = "Account and Settings" },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (initials.isNotBlank()) Text(initials, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        else Icon(Icons.Filled.Person, null, tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }
 

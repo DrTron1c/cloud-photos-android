@@ -220,7 +220,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Divider()
                 ToggleRow("Favourite hearts", "Mark favourites in the grid", s.showFavouriteBadges) { s.showFavouriteBadges = it }
                 Divider()
-                Segmented("Open app on", listOf("library" to "Library", "albums" to "Albums", "search" to "Search"), s.startTab) { s.startTab = it }
+                Segmented("Open app on", listOf("library" to "Library", "albums" to "Collections", "search" to "Search"), s.startTab) { s.startTab = it }
                 Divider()
                 Segmented("Library view", listOf("years" to "Years", "months" to "Months", "days" to "Days", "all" to "All"), s.libraryView) { s.libraryView = it }
                 Divider()

@@ -145,6 +145,25 @@ class MediaActions(private val context: Context, private val http: OkHttpClient)
         }
     }
 
+    /**
+     * "Use as Wallpaper": Android's "Set as" (wallpaper — home, lock or both — contact photo…), with a
+     * JPEG copy so any wallpaper app can read it.
+     */
+    suspend fun useAsIntent(asset: Asset): Intent {
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = downloadCurrent(asset, dir, compatible = true)
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        val mime = Asset.mimeFor(file.name)
+        return Intent(Intent.ACTION_ATTACH_DATA).apply {
+            setDataAndType(uri, mime)
+            putExtra("mimeType", mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    /** A JPEG copy of the photo to print. */
+    suspend fun printableFile(asset: Asset): File = downloadCurrent(asset, File(context.cacheDir, "print").apply { mkdirs() }, compatible = true)
+
     /** Export one item into a folder you picked (Files, a USB drive, an SD card, a cloud drive…). */
     suspend fun exportTo(tree: Uri, asset: Asset, compatible: Boolean) = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "export").apply { mkdirs() }

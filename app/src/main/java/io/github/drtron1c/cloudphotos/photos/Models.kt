@@ -47,8 +47,21 @@ data class Asset(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val isEdited: Boolean = false,
+    /** When it went to Recently Deleted (0 if it isn't there, or iCloud didn't say). */
+    val deletedDate: Long = 0L,
 ) {
     val isLive get() = !isVideo && liveVideo != null
+
+    /**
+     * Days left in Recently Deleted before iCloud removes it for good (Apple keeps deleted items
+     * for 30 days), or null if unknown.
+     */
+    fun daysLeft(now: Long = System.currentTimeMillis()): Int? {
+        if (deletedDate <= 0) return null
+        val day = 86_400_000L
+        val left = if (deletedDate > now) ((deletedDate - now + day - 1) / day) else 30 - (now - deletedDate) / day
+        return left.toInt().coerceIn(0, 30)
+    }
 
     /** An animated GIF: plays like a video. */
     val isGif: Boolean
@@ -114,7 +127,7 @@ data class Asset(
         .put("fn", filename).put("w", width).put("h", height).put("v", isVideo).put("du", durationSec ?: -1.0)
         .putOpt("th", thumb?.toJson()).putOpt("me", medium?.toJson()).putOpt("ed", edited?.toJson())
         .putOpt("or", original?.toJson()).putOpt("lv", liveVideo?.toJson()).putOpt("vm", videoMedium?.toJson())
-        .putOpt("cap", caption).putOpt("lat", latitude).putOpt("lon", longitude).put("ie", isEdited)
+        .putOpt("cap", caption).putOpt("lat", latitude).putOpt("lon", longitude).put("ie", isEdited).put("dd", deletedDate)
 
     companion object {
         fun fromJson(o: JSONObject): Asset = Asset(
@@ -129,6 +142,7 @@ data class Asset(
             latitude = if (o.has("lat")) o.optDouble("lat") else null,
             longitude = if (o.has("lon")) o.optDouble("lon") else null,
             isEdited = o.optBoolean("ie"),
+            deletedDate = o.optLong("dd"),
         )
 
         private fun decodable(type: String): Boolean {
@@ -274,6 +288,7 @@ data class Asset(
                     latitude = location?.get(0),
                     longitude = location?.get(1),
                     isEdited = edited != null || (adjustment.isNotEmpty() && adjustment != "none"),
+                    deletedDate = af.longField("dateExpunged") ?: 0L,
                 )
             }
             return out

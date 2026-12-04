@@ -1,5 +1,8 @@
 package io.github.drtron1c.cloudphotos.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +73,7 @@ fun SearchTab(vm: MainViewModel) {
     fun run(q: String) {
         if (q.isBlank()) return
         keyboard?.hide()
+        vm.rememberSearch(q)
         vm.runSearch(q)
     }
     val modelState by vm.smart.modelState.collectAsState()
@@ -85,16 +89,23 @@ fun SearchTab(vm: MainViewModel) {
     ) {
         Text("Search", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = p.label)
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
+        // An iPhone search field: a soft grey rounded box, no outline.
+        val fill = if (p.isDark) Color(0x3D767680) else Color(0x1F767680)
+        androidx.compose.material3.TextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text(if (vm.settings.aiSearch) "Things, places, dates… e.g. red hat late 2026" else "Dates, months, years, file names, videos…") },
-            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            placeholder = { Text(if (vm.settings.aiSearch) "Things, places, dates… e.g. red hat late 2026" else "Dates, months, years, file names, videos…", color = p.secondaryLabel, maxLines = 1) },
+            leadingIcon = { Icon(Icons.Outlined.Search, null, tint = p.secondaryLabel) },
             trailingIcon = {
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") }
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Cancel, "Clear", tint = p.secondaryLabel) }
             },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = androidx.compose.material3.TextFieldDefaults.colors(
+                focusedContainerColor = fill, unfocusedContainerColor = fill, disabledContainerColor = fill,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                cursorColor = p.accent, focusedTextColor = p.label, unfocusedTextColor = p.label,
+            ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { run(query) }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -134,6 +145,26 @@ fun SearchTab(vm: MainViewModel) {
                 color = p.secondaryLabel, fontSize = 13.sp,
             )
             return@Column
+        }
+
+        // Recent searches, as on iPhone (kept only on this device).
+        if (vm.recentSearches.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Recent Searches", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f).staggerIn())
+                TextButton(onClick = { vm.clearRecentSearches() }) { Text("Clear", color = p.accent, fontSize = 16.sp) }
+            }
+            for (r in vm.recentSearches.take(6)) {
+                Row(
+                    Modifier.fillMaxWidth().staggerIn().clip(RoundedCornerShape(10.dp)).clickable { query = r; run(r) }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.History, null, tint = p.secondaryLabel, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(r, color = p.label, fontSize = 17.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(start = 32.dp))
+            }
+            Spacer(Modifier.height(18.dp))
         }
 
         SmartSearchCard(vm, modelState, analysed)

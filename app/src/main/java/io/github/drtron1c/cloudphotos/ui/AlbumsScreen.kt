@@ -152,12 +152,12 @@ fun AlbumsTab(vm: MainViewModel) {
     ) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Albums", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f))
+                Text("Collections", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f))
                 Pill(icon = Icons.Filled.Add, onDark = false, onClick = { newAlbum = true })
                 Spacer(Modifier.width(8.dp))
                 Pill(icon = Icons.Filled.Refresh, onDark = false, onClick = { vm.refreshAll() })
                 Spacer(Modifier.width(8.dp))
-                Pill(icon = Icons.Filled.Settings, onDark = false, onClick = { vm.open(Route.Settings) })
+                AccountButton(vm)
             }
         }
         // Memories, People & Pets, Places — made on this device.

@@ -87,11 +87,11 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
                         vm.settings.appName, color = p.label, fontSize = 24.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    Pill(icon = Icons.Filled.Settings, onDark = false, onClick = { vm.open(Route.Settings) })
+                    AccountButton(vm)
                 }
             }
             item { SideItem(Icons.Filled.PhotoLibrary, "Library", root && vm.tab == Tab.Library) { vm.goHome(Tab.Library) } }
-            item { SideItem(Icons.Filled.Collections, "Albums", root && vm.tab == Tab.Albums) { vm.goHome(Tab.Albums) } }
+            item { SideItem(Icons.Filled.Collections, "Collections", root && vm.tab == Tab.Albums) { vm.goHome(Tab.Albums) } }
             item { SideItem(Icons.Filled.Search, "Search", root && vm.tab == Tab.Search) { vm.goHome(Tab.Search) } }
             if (!vm.offlineMode) {
                 item { SideHeading("Collections") }
