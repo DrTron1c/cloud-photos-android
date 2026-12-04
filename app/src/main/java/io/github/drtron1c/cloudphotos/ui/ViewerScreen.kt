@@ -75,7 +75,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -685,7 +685,7 @@ fun ViewerScreen(
         val enabled = current != null
         val shareButton: @Composable () -> Unit = {
             IconButton(onClick = { current?.let { a -> vm.share(listOf(a)) { context.startActivity(it) } } }, enabled = enabled) {
-                Icon(Icons.Outlined.Share, "Share", tint = p.label)
+                Icon(Icons.Outlined.IosShare, "Share", tint = p.label)
             }
         }
         val infoButton: @Composable () -> Unit = {

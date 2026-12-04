@@ -426,6 +426,8 @@ internal fun VideoBar(
         seeker.to(frames?.seekMsFor(s, tl.previous(s)) ?: exoSeekMs(s, tl.previous(s)))
     }
     fun end() {
+        // Hold the bar where it was let go until the player reports the new position.
+        if (scrub >= 0f) position = shownMs
         scrub = -1f
         if (resumeAfter) player.playWhenReady = true
         resumeAfter = false

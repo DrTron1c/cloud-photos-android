@@ -59,7 +59,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -587,7 +587,7 @@ fun PhotoGrid(
                     }
                     else -> {
                         IconButton(onClick = { vm.share(chosen) { context.startActivity(it) } }, enabled = chosen.isNotEmpty()) {
-                            Icon(Icons.Outlined.Share, "Share", tint = tint)
+                            Icon(Icons.Outlined.IosShare, "Share", tint = tint)
                         }
                         SelectedLabel(chosen.size, Modifier.weight(1f))
                         Box {
