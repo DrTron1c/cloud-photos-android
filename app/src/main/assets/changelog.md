@@ -1,5 +1,13 @@
 # Cloud Photos change log
 
+## Build 27 · Looks like iPad's Photos
+- **Library** — Years, Months and All, as in iOS 26 (a month opens All right at that month). Select and Sort & Filter sit at the top right; your account button moved to Collections, as on iPhone and iPad.
+- **Collections in iOS 26's order** — Recent Days, People & Pets, Pinned, Memories, Albums, Shared Albums, Media Types, Utilities. Each section folds away with its arrow; ••• has Large, Small and Mixed Grid, Collapse All and Reorder; Reorder (also at the bottom) lets you drag the sections into your own order. Media Types and Utilities are two rows of buttons.
+- **Pinned** — Edit adds, removes and reorders (drag the handles); touch and hold Edit for Reset.
+- **Sidebar on tablets** — floats as a rounded panel like iPadOS 26, with Pinned, Albums, Shared Albums, Media Types and Utilities sections that fold away.
+- **Photo viewer** — iOS 26's floating controls: back on its own, the rest grouped; at the bottom Share, then Favourite, Info and Edit together, then Delete.
+- **Photos open full screen on tablets**, like iPad (showing a photo beside the grid is still in Settings).
+
 ## Build 26 · Opens at once
 - **Videos start almost instantly** — they begin after a quarter of a second has loaded, instead of waiting for two and a half seconds of video (often 10–20 MB of an iPhone's 4K clip).
 - **Sharp photos straight away** — a sharp screen-size copy shows the moment a photo opens, instead of the blurry thumbnail, while the full-size original finishes loading for zooming.

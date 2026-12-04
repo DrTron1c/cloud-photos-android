@@ -166,6 +166,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.ui.graphics.Brush
 
 /** How far photos and videos zoom (× the fitted size). Full-resolution detail is loaded as you go in. */
 const val MAX_ZOOM = 16f
@@ -506,6 +507,11 @@ fun ViewerScreen(
             enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { -it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
+            // A soft fade behind the date (iOS 26's scroll-edge effect) so it reads over any photo.
+            Box(
+                Modifier.fillMaxWidth().height(statusTop + 76.dp)
+                    .background(Brush.verticalGradient(listOf(p.background.copy(alpha = 0.92f), p.background.copy(alpha = 0.6f), p.background.copy(alpha = 0f)))),
+            )
             Column(Modifier.fillMaxWidth().padding(top = statusTop + 6.dp, start = 12.dp, end = 12.dp)) {
                 // iOS 26: the controls float in their own glass — back on its own on the left, the
                 // rest grouped on the right — with the date and time between them.

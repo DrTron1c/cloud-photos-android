@@ -213,6 +213,11 @@ private fun PeriodsView(vm: MainViewModel, byYear: Boolean) {
                 }
             }
         }
+        // The heading over a soft fade (iOS 26's scroll-edge effect), so cards passing under it don't hide it.
+        Box(
+            Modifier.fillMaxWidth().height(top + 72.dp)
+                .background(Brush.verticalGradient(listOf(p.background, p.background.copy(alpha = 0.85f), p.background.copy(alpha = 0f)))),
+        )
         Row(
             Modifier.fillMaxWidth().padding(top = top + 8.dp, start = 18.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -283,7 +288,7 @@ private fun ViewSwitcher(selected: String, onSelect: (String) -> Unit, modifier:
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (!on) Color.Transparent else if (p.isDark) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.92f))
+                            .background(if (!on) Color.Transparent else if (p.isDark) Color.White.copy(alpha = 0.2f) else Color.Black.copy(alpha = 0.08f))
                             .clickable { onSelect(key) }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     )

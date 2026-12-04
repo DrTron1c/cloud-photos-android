@@ -466,11 +466,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var indexWatcherStarted = false
 
+    /** Bumped once the Library list exists, so the watcher below sees its count. */
+    private var libraryListMade by mutableIntStateOf(0)
+
     private fun watchLibraryForIndex() {
         if (indexWatcherStarted) return
         indexWatcherStarted = true
+        // Make the Library list outside any snapshot (one made while snapshotFlow is reading
+        // never reported its count, so the index never started), then follow its count.
         viewModelScope.launch {
-            snapshotFlow { if (phase == Phase.Ready && !offlineMode) list(AlbumSpec.LIBRARY).count else -1 }
+            snapshotFlow { Triple(phase == Phase.Ready && !offlineMode, zone, settings.newestOnTop) }
+                .collect { (ready, _, _) -> if (ready) { list(AlbumSpec.LIBRARY); libraryListMade++ } }
+        }
+        viewModelScope.launch {
+            snapshotFlow {
+                libraryListMade
+                if (phase == Phase.Ready && !offlineMode) lists[keyFor(AlbumSpec.LIBRARY)]?.count ?: -1 else -1
+            }
                 .distinctUntilChanged()
                 .collect { if (it > 0) index.sync(it) }
         }
