@@ -91,6 +91,14 @@ class ScreensOnDeviceTest {
         if (r != null) sh("input tap ${r.centerX()} ${r.centerY()}") else sh("input tap $fallbackX $fallbackY")
     }
 
+    /** Puts the info panel away (Back) — only if it's up, so Back never closes the photo instead. */
+    private fun closeInfo() {
+        val open = findDesc("Hide Info") != null
+        android.util.Log.i("SCREENS", "info panel open: $open")
+        if (open) sh("input keyevent 4")
+        Thread.sleep(1200)
+    }
+
     /** The phone-sized frame the app is drawn in (dp), or null for the whole (tablet) screen. */
     private var phone by mutableStateOf<Pair<Int, Int>?>(null)
 
@@ -309,8 +317,7 @@ class ScreensOnDeviceTest {
             // Swipe up for the info panel.
             sh("input swipe ${w / 2} ${h * 6 / 10} ${w / 2} ${h / 5} 350")
             shot("viewer-info-$mode", 3000)
-            sh("input keyevent 4")
-            Thread.sleep(1200)
+            closeInfo()
             // Tap: the bars go (full screen, black).
             sh("input tap ${w / 2} ${h / 2}")
             shot("viewer-full-$mode", 2000)
@@ -336,8 +343,7 @@ class ScreensOnDeviceTest {
             val pw = (412 * d).toInt()
             sh("input swipe ${pw / 2} ${(880 * d * 0.55f).toInt()} ${pw / 2} ${(880 * d * 0.2f).toInt()} 350")
             shot("phone-info-$mode", 3000)
-            sh("input keyevent 4")
-            Thread.sleep(1000)
+            closeInfo()
             ui { vm.back(); vm.open(Route.Viewer(key, videoAt)) }
             shot("phone-video-$mode", 4000)
             ui { vm.back(); phone = null }

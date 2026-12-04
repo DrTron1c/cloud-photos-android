@@ -487,6 +487,8 @@ fun ViewerScreen(
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                             if (!ch.pressed) {
                                 if (claimed) {
+                                    // The lift can carry the last bit of movement too.
+                                    infoT = (infoT - (ch.position.y - ch.previousPosition.y) / panelPxNow).coerceIn(0f, 1f)
                                     settled = true
                                     val vy = tracker.calculateVelocity().y
                                     android.util.Log.i("VIEWER", "info swipe let go at %.2f, %.0f px/s".format(infoT, vy))
