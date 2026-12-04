@@ -57,7 +57,9 @@ class AppGraph(context: Context) {
 
     /** Set by the UI layer: how to recover when CloudKit says the session is gone. */
     @Volatile var reauthHandler: suspend () -> Boolean = { false }
-    val photos = PhotosApi(http, authState) { reauthHandler() }
+    /** iCloud Photos. (Device tests swap in a made-up library to take screenshots.) */
+    var photos: PhotosApi = PhotosApi(http, authState) { reauthHandler() }
+        @androidx.annotation.VisibleForTesting internal set
     val media = MediaActions(context, http)
     /** Temporary cache for videos and GIFs (Settings › Videos). */
     val mediaCache = io.github.drtron1c.cloudphotos.photos.MediaCache(context, settings, http)

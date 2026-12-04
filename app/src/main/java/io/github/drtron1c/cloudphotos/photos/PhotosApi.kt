@@ -25,7 +25,8 @@ class PhotosApiException(message: String) : Exception(message)
  * The iCloud Photos library as CloudKit exposes it to icloud.com:
  * database "com.apple.photos.cloud", private scope, zone "PrimarySync" (or a shared-library zone).
  */
-class PhotosApi(
+/** iCloud Photos (CloudKit). Open so the device tests can stand in a made-up library for screenshots. */
+open class PhotosApi(
     private val http: OkHttpClient,
     private val state: AuthState,
     /** Called once when CloudKit rejects the session; return true if a fresh session was obtained. */
@@ -64,14 +65,14 @@ class PhotosApi(
         return j
     }
 
-    suspend fun indexingState(): String {
+    open suspend fun indexingState(): String {
         val j = post("/records/query", JSONObject().put("query", JSONObject().put("recordType", "CheckIndexingState")).put("zoneID", zoneId()))
         return j.optJSONArray("records")?.optJSONObject(0)?.optJSONObject("fields")?.optJSONObject("state")
             ?.optString("value") ?: "UNKNOWN"
     }
 
     /** Zones in the private photos database: PrimarySync plus SharedSync-* for an iCloud Shared Library. */
-    suspend fun zones(): List<String> {
+    open suspend fun zones(): List<String> {
         val j = post("/zones/list", JSONObject())
         val arr = j.optJSONArray("zones") ?: return listOf("PrimarySync")
         val out = ArrayList<String>()
@@ -84,7 +85,7 @@ class PhotosApi(
         return out
     }
 
-    suspend fun count(spec: AlbumSpec): Int {
+    open suspend fun count(spec: AlbumSpec): Int {
         val query = JSONObject()
             .put("filterBy", JSONObject()
                 .put("fieldName", "indexCountID")
@@ -102,7 +103,7 @@ class PhotosApi(
     }
 
     /** Assets of [spec] starting at iCloud rank [start] (0 = newest), roughly [want] of them. */
-    suspend fun page(spec: AlbumSpec, start: Int, want: Int, keys: JSONArray = DESIRED_KEYS): List<Asset> {
+    open suspend fun page(spec: AlbumSpec, start: Int, want: Int, keys: JSONArray = DESIRED_KEYS): List<Asset> {
         val filters = JSONArray()
             .put(JSONObject().put("fieldName", "startRank").put("comparator", "EQUALS")
                 .put("fieldValue", JSONObject().put("type", "INT64").put("value", start)))
@@ -120,7 +121,7 @@ class PhotosApi(
         return Asset.fromRecords(j.optJSONArray("records") ?: JSONArray())
     }
 
-    suspend fun userAlbums(): List<UserAlbum> {
+    open suspend fun userAlbums(): List<UserAlbum> {
         val all = ArrayList<UserAlbum>()
         var marker: String? = null
         do {
@@ -222,7 +223,7 @@ class PhotosApi(
 
     // ---- Shared Albums (legacy shared streams service) ----
 
-    suspend fun sharedAlbums(): List<SharedAlbum> {
+    open suspend fun sharedAlbums(): List<SharedAlbum> {
         val root = state.sharedStreamsUrl ?: return emptyList()
         val dsid = state.dsid ?: throw SessionExpiredException()
         val r = http.send("POST", "$root/$dsid/sharedstreams/webgetalbumslist?${params()}", rawBody = "{}", textPlain = true)

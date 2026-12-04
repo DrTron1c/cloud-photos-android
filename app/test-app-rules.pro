@@ -15,3 +15,7 @@
 # The video-fit test drives the zoom library directly.
 -keep class me.saket.telephoto.** { *; }
 -keep class pl.droidsonroids.gif.** { *; }
+# The screenshot test stands in a made-up library and opens it without signing in.
+-keep class io.github.drtron1c.cloudphotos.photos.PhotosApi { *; }
+-keepclassmembers class io.github.drtron1c.cloudphotos.ui.MainViewModel { *** openForPreview*(...); }
+-keepclassmembers class io.github.drtron1c.cloudphotos.AppGraph { *** setPhotos*(...); *** getPhotos*(...); }

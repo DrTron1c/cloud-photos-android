@@ -115,6 +115,16 @@ if [ -f "$TEST" ]; then
   # Measurements the tests log (start-up times, frame accuracy).
   adb logcat -d | grep -E "QUICKSTART|ACCURACY|STRIPZOOM" | tail -100 > $OUT/timings.txt
   for f in glass-light.png glass-dark.png video-fit-portrait-in-landscape.png video-fit-landscape-in-portrait.png video-fit-rotated-phone-on-tablet.png video-fit-landscape-on-tablet.png video-fit-large.png video-fit-downscale-landscape.png video-fit-downscale-rotated.png viewer-fit-rotated-phone-landscape.png viewer-fit-rotated-phone-bigger.png viewer-fit-landscape-portrait.png viewer-fit-landscape-bigger.png viewer-fit-gif-portrait.png gif-frame.png viewer-after-tap.png viewer-cropped.png viewer-still-gone.png motion-push-mid.png motion-pop-mid.png motion-hero-open.png motion-hero-closing.png livetext-word.png livetext-drag.png launch-screen.png motion-tablet-sidebar.png motion-press-held.png motion-back-swipe.png strip-zoomed.png; do adb pull /sdcard/Download/$f $OUT/$f 2>&1 | tail -1; done
+  # The main screens with a made-up library, on a screen the size of a Xiaomi Pad 6S Pro held
+  # sideways, to compare with Apple's Photos.
+  adb shell rm -f "/sdcard/Download/ui-*.png"
+  adb shell wm size 3048x2032; adb shell wm density 360; sleep 5
+  timeout 420 adb shell am instrument -r -w -e class io.github.drtron1c.cloudphotos.ui.ScreensOnDeviceTest -e screens 1 \
+    io.github.drtron1c.cloudphotos.test/androidx.test.runner.AndroidJUnitRunner > $OUT/screens-test.txt 2>&1
+  adb shell wm size reset; adb shell wm density reset; sleep 3
+  mkdir -p $OUT/screens
+  for f in $(adb shell ls /sdcard/Download/ | tr -d '\r' | grep '^ui-'); do adb pull "/sdcard/Download/$f" "$OUT/screens/$f" > /dev/null 2>&1; done
+  ls $OUT/screens >> $OUT/screens-test.txt
   adb shell input keyevent KEYCODE_HOME; sleep 2
   adb shell input swipe 540 2000 540 600 300; sleep 3
   shot 9-app-drawer-device-made

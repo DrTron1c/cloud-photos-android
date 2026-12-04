@@ -170,6 +170,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var phase by mutableStateOf<Phase>(Phase.Starting)
         private set
+    /** The sign-in at start-up (declared before init, which starts it). */
+    private var startupJob: kotlinx.coroutines.Job? = null
     /** What the launch screen says is happening (declared before init: start-up begins there). */
     var startupStatus by mutableStateOf("Starting…")
         private set
@@ -256,7 +258,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshCompanion()
         loadWhatsNew()
         // Start-up first: it brings the VPN up (if set) before anything else goes online.
-        viewModelScope.launch { startup() }
+        startupJob = viewModelScope.launch { startup() }
         // Smart Search can search what's already analysed straight away; the analysing itself starts
         // once your library is open (see scheduleBackgroundWork), never racing the sign-in.
         if (settings.aiSearch || settings.aiPeople || settings.aiText) {
@@ -285,6 +287,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- sign-in ----------------
+
+    /**
+     * Device tests: opens the library from [AppGraph.photos] (a made-up stand-in) as if signed in,
+     * without any of the real sign-in, so screens can be photographed with sample pictures.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun openForPreview() {
+        startupJob?.cancel()
+        offlineMode = false
+        zones = listOf("PrimarySync")
+        phase = Phase.Ready
+        index.open(zone)
+        watchLibraryForIndex()
+        loadAlbums()
+    }
 
     private suspend fun startup() {
         startupStatus = "Starting…"
@@ -341,7 +358,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun retryStartup() {
         offlineMode = false
         lists.clear()
-        viewModelScope.launch { startup() }
+        startupJob = viewModelScope.launch { startup() }
     }
 
     fun signIn(appleId: String, password: String, remember: Boolean) {
