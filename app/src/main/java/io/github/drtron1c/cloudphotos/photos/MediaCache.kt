@@ -68,6 +68,34 @@ class MediaCache(
     fun factoryFor(uri: Uri): DataSource.Factory =
         if (uri.scheme == "http" || uri.scheme == "https") dataSourceFactory() else direct()
 
+    /**
+     * Fetches part of a streamed file into the cache ahead of time — [length] bytes from
+     * [position] (C.LENGTH_UNSET: to the end) — so it opens instantly when you get to it. Stops
+     * (keeping what it has) when the calling coroutine is cancelled. Does nothing for local files
+     * or with the cache turned off.
+     */
+    suspend fun prefetch(uri: Uri, key: String?, position: Long = 0, length: Long = C.LENGTH_UNSET.toLong()) {
+        if (!enabled || (uri.scheme != "http" && uri.scheme != "https")) return
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val factory = dataSourceFactory() as? CacheDataSource.Factory ?: return@withContext
+            val spec = DataSpec.Builder().setUri(uri).setKey(key).setPosition(position).setLength(length).build()
+            val writer = androidx.media3.datasource.cache.CacheWriter(factory.createDataSource(), spec, null, null)
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val stop = job?.invokeOnCompletion { if (it != null) writer.cancel() }
+            try {
+                writer.cache()
+            } catch (_: java.io.IOException) {
+                // Cancelled, offline or the link expired: the viewer just loads it normally.
+            } finally {
+                stop?.dispose()
+            }
+        }
+    }
+
+    /** Whether the cache already holds [length] bytes of [key] from [position]. */
+    fun has(key: String, position: Long, length: Long): Boolean =
+        enabled && dir.exists() && runCatching { open().isCached(key, position, length) }.getOrDefault(false)
+
     /** A whole file (a GIF), from the cache when it's there. */
     fun readAll(uri: Uri, key: String?): ByteArray {
         if (uri.scheme == "file") return File(requireNotNull(uri.path)).readBytes()

@@ -1,5 +1,11 @@
 # Cloud Photos change log
 
+## Build 26 · Opens at once
+- **Videos start almost instantly** — they begin after a quarter of a second has loaded, instead of waiting for two and a half seconds of video (often 10–20 MB of an iPhone's 4K clip).
+- **Sharp photos straight away** — a sharp screen-size copy shows the moment a photo opens, instead of the blurry thumbnail, while the full-size original finishes loading for zooming.
+- **The next ones are ready before you swipe** — the photos, videos, GIFs and Live Photos either side of the one you're looking at are fetched ahead (the start and index of a video, a whole GIF), so swiping on opens them at once.
+- **Videos get going while you swipe** — the player starts loading as soon as you're more than halfway onto a video.
+
 ## Build 25 · Closer to iPhone
 - **Frame-by-frame scrubbing** — every slot in the frame strip shows exactly its own frame, and the video shows exactly the frame under the playhead (checked frame by frame on iPhone-style videos). Much calmer to use: once zoomed in to single frames it stays zoomed until a moment after you let go, so a slightly quick move goes a frame or two, never seconds; the strip's length follows the video's like iPhone's (about 2 seconds a slot), frames are wider, and a finger resting between two frames no longer flickers.
 - **Library and Collections** — as in iOS 26: the floating bar holds Library and Collections, with Search as its own round button beside it, and the Albums tab is now Collections.

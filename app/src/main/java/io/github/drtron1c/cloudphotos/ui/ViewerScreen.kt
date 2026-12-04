@@ -168,6 +168,21 @@ import androidx.compose.animation.core.tween
 /** How far photos and videos zoom (× the fitted size). Full-resolution detail is loaded as you go in. */
 const val MAX_ZOOM = 16f
 
+/** How much of a video must be loaded before it starts: a quarter of a second, like iPhone, not ExoPlayer's 2.5 s. */
+const val START_BUFFER_MS = 250
+
+/**
+ * Starts videos as soon as a moment of them is in, rather than ExoPlayer's default of 2.5 seconds
+ * (10–20 MB of an iPhone's 4K video, which kept you waiting). It keeps loading ahead while playing,
+ * and after a stall waits for a full second so it doesn't stutter.
+ */
+@OptIn(UnstableApi::class)
+fun quickStartLoadControl(): androidx.media3.exoplayer.LoadControl =
+    androidx.media3.exoplayer.DefaultLoadControl.Builder()
+        .setBufferDurationsMs(15_000, 50_000, START_BUFFER_MS, 1_000)
+        .setPrioritizeTimeOverSizeThresholds(true)
+        .build()
+
 /**
  * Plays local (offline) files and iCloud links through the same encrypted-DNS client; streamed
  * videos go through the temporary cache ([cache], keyed by [cacheKey]) when it's on.
@@ -184,6 +199,7 @@ fun newPlayer(
 ): ExoPlayer =
     ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(cache?.factoryFor(uri) ?: DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http))))
+        .setLoadControl(quickStartLoadControl())
         .build()
         .apply {
             setMediaItem(MediaItem.Builder().setUri(uri).apply { if (cacheKey != null) setCustomCacheKey(cacheKey) }.build())
@@ -261,6 +277,12 @@ fun ViewerScreen(
         if (a.isLive && s.livePhotoAutoplay && vm.liveEffect(a.id) == LiveEffect.Live) liveTrigger++
     }
     DisposableEffect(inSplit) { onDispose { if (inSplit) vm.viewingId = null } }
+    // Once the item on screen has had a moment to start, fetch its neighbours so swiping on is instant.
+    LaunchedEffect(pager.settledPage, count, covered) {
+        if (covered || count == 0) return@LaunchedEffect
+        delay(350)
+        vm.prefetchAround(list, pager.settledPage)
+    }
 
     fun readText(a: Asset, fromLongPress: Boolean = false, point: androidx.compose.ui.geometry.Offset? = null) {
         // A long-press never brings up "Reading text…": if the text is still being read, the word
@@ -433,6 +455,8 @@ fun ViewerScreen(
                         vm = vm,
                         asset = asset,
                         active = pager.settledPage == page && !covered,
+                        // Swiped more than halfway onto it: get the player going while the page settles.
+                        warm = pager.currentPage == page && pager.settledPage != page && !covered,
                         chrome = showChrome && !dragging,
                         controlsBottom = navBottom + 56.dp,
                         editable = editable,
@@ -927,12 +951,18 @@ private fun PhotoPage(
             )
             return@Box
         }
-        val request = remember(image.checksum) {
+        // A sharp screen-size copy (iCloud's medium JPEG, a fraction of the original's size) shows
+        // straight away while the full-size original loads, instead of the blurry grid thumbnail.
+        val quick = asset.medium?.takeIf { m ->
+            m.checksum != image.checksum && m.width > 0 && m.height > 0 && image.width > 0 && image.height > 0 &&
+                kotlin.math.abs(m.width.toFloat() / m.height - image.width.toFloat() / image.height) < 0.03f * (image.width.toFloat() / image.height)
+        }
+        val request = remember(image.checksum, quick?.checksum) {
             ImageRequest.Builder(context)
                 .data(vm.model(image))
                 .memoryCacheKey(image.checksum)
                 .diskCacheKey(image.checksum)
-                .placeholderMemoryCacheKey(asset.thumbnail?.checksum)
+                .apply { if (quick == null) placeholderMemoryCacheKey(asset.thumbnail?.checksum) }
                 .build()
         }
         // Zoom far in; past the screen's resolution the full-size original is loaded in tiles.
@@ -966,6 +996,21 @@ private fun PhotoPage(
             onTextRequestHandled()
         }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { liveTextGestures({ mapNow }, textState, bounds) }) {
+            // Kept a moment after the original is up, so its fade-in never shows the background.
+            var quickGone by remember(image.checksum) { mutableStateOf(false) }
+            LaunchedEffect(zoom.isImageDisplayed) { if (zoom.isImageDisplayed) { delay(300); quickGone = true } }
+            if (quick != null && !quickGone) {
+                AsyncImage(
+                    model = remember(quick.checksum) {
+                        ImageRequest.Builder(context).data(vm.model(quick)).memoryCacheKey(quick.checksum).diskCacheKey(quick.checksum)
+                            .placeholderMemoryCacheKey(asset.thumbnail?.checksum).build()
+                    },
+                    contentDescription = null,
+                    imageLoader = vm.imageLoader,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             ZoomableAsyncImage(
                 model = request,
                 contentDescription = asset.filename,
@@ -1074,6 +1119,7 @@ private fun VideoPage(
     vm: MainViewModel,
     asset: Asset,
     active: Boolean,
+    warm: Boolean,
     chrome: Boolean,
     controlsBottom: Dp,
     editable: Boolean,
@@ -1094,7 +1140,8 @@ private fun VideoPage(
     var pictureUp by remember(asset.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         val poster = if (gif) asset.medium ?: asset.thumbnail else asset.stillFor(video)
-        if (poster != null && !(active && pictureUp)) {
+        val live = active || warm
+        if (poster != null && !(live && pictureUp)) {
             AsyncImage(
                 model = remember(poster.checksum) {
                     ImageRequest.Builder(context).data(vm.model(poster)).memoryCacheKey(poster.checksum).diskCacheKey(poster.checksum)
@@ -1110,18 +1157,23 @@ private fun VideoPage(
             Text("This video can't be played here.", color = p.secondaryLabel, modifier = Modifier.align(Alignment.Center))
             return@Box
         }
-        if (active) {
+        if (live) {
             val player: Player = remember(asset.id) {
                 if (gif) {
                     val uri = vm.mediaUri(video)
                     GifPlayer(video.checksum) { vm.mediaCache.readAll(uri, video.checksum) }
-                        .apply { playWhenReady = true; prepare() }
+                        .apply { playWhenReady = active; prepare() }
                 } else {
                     newPlayer(context, vm.http, vm.mediaUri(video), loop = s.loopVideos, muted = s.startMuted, cache = vm.mediaCache, cacheKey = video.checksum)
-                        .apply { playWhenReady = s.autoplayVideos }
+                        .apply { playWhenReady = active && s.autoplayVideos }
                 }
             }
             DisposableEffect(player) { onDispose { player.release() } }
+            // Made while swiping in (ready but still): starts the moment the page settles.
+            LaunchedEffect(player, active) {
+                if (active && (gif || s.autoplayVideos)) player.playWhenReady = true
+                if (!active) player.playWhenReady = false
+            }
             DisposableEffect(player) {
                 val l = object : Player.Listener {
                     override fun onRenderedFirstFrame() { pictureUp = true }
@@ -1148,8 +1200,8 @@ private fun VideoPage(
             LaunchedEffect(playingNow, videoSize) {
                 vm.pipCandidate(playingNow, videoSize.width.roundToInt(), videoSize.height.roundToInt())
             }
-            DisposableEffect(asset.id) {
-                onKeyTarget { code ->
+            DisposableEffect(asset.id, active) {
+                if (active) onKeyTarget { code ->
                     when (code) {
                         KeyEvent.KEYCODE_SPACE -> {
                             if (player.playbackState == Player.STATE_ENDED) { player.seekTo(0); player.playWhenReady = true }
@@ -1162,7 +1214,7 @@ private fun VideoPage(
                     }
                 }
                 onDispose {
-                    onKeyTarget(null)
+                    if (active) onKeyTarget(null)
                     vm.pipCandidate(false, 0, 0)
                 }
             }
@@ -1182,7 +1234,7 @@ private fun VideoPage(
             VideoControls(
                 vm = vm,
                 player = player,
-                visible = chrome,
+                visible = chrome && active,
                 startMuted = s.startMuted && !gif,
                 canTrim = editable && vm.canUpload && !gif,
                 onTrim = onTrim,

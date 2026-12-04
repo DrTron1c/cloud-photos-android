@@ -2122,6 +2122,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Render an edit and upload it as a new photo next to the original (iPhone "Save as copy"). */
+    // ---------- Fetching ahead, so the next photo, video or GIF opens at once ----------
+
+    /** How much of a video to fetch ahead: its start (≈ the first seconds) and its end (where iPhone files keep their index). */
+    private val VIDEO_HEAD = 3L * 1024 * 1024
+    private val VIDEO_TAIL = 512L * 1024
+    private val GIF_MAX = 25L * 1024 * 1024
+
+    /**
+     * Fetches the items either side of [index] (next first, then previous, then the one after
+     * next): the sharp screen-size picture, and the start of a video, a whole GIF or a Live Photo's
+     * motion, into the caches. Cancelled (keeping what it got) as soon as you move on.
+     */
+    suspend fun prefetchAround(list: MediaList, index: Int) {
+        if (offlineMode) return
+        for (i in listOf(index + 1, index - 1, index + 2)) {
+            if (i < 0 || i >= list.count) continue
+            val a = list[i] ?: continue
+            prefetch(a)
+        }
+    }
+
+    /** Android's Data Saver is on and this is a metered connection: fetch only pictures ahead, not videos or GIFs. */
+    private fun dataSaverOn(): Boolean {
+        val cm = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        return cm.isActiveNetworkMetered && cm.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+    }
+
+    suspend fun prefetch(a: Asset) {
+        val app = getApplication<Application>()
+        val media = !dataSaverOn()
+        suspend fun image(v: Version?, small: Boolean) {
+            if (v == null) return
+            val r = coil3.request.ImageRequest.Builder(app)
+                .data(model(v))
+                .memoryCacheKey(v.checksum)
+                .diskCacheKey(v.checksum)
+                .let { if (small) it.size(512).memoryCachePolicy(coil3.request.CachePolicy.DISABLED) else it }
+                .build()
+            runCatching { imageLoader.execute(r) }
+        }
+        when {
+            a.isGif -> {
+                image(a.medium ?: a.thumbnail, small = false)
+                val v = a.original ?: return
+                if (media && v.size in 1..GIF_MAX) mediaCache.prefetch(mediaUri(v), v.checksum)
+            }
+            a.isVideo -> {
+                image(a.stillFor(a.playbackVideo), small = false)
+                val v = a.offlineVideo?.takeIf { mediaUri(it).scheme == "file" } ?: a.playbackVideo ?: return
+                if (!media) return
+                val uri = mediaUri(v)
+                mediaCache.prefetch(uri, v.checksum, 0, if (v.size > 0) minOf(VIDEO_HEAD, v.size) else VIDEO_HEAD)
+                if (v.size > VIDEO_HEAD + VIDEO_TAIL) mediaCache.prefetch(uri, v.checksum, v.size - VIDEO_TAIL, VIDEO_TAIL)
+            }
+            else -> {
+                // The quick sharp picture first, then the full-size original (to disk; it's decoded when shown).
+                val full = a.displayImage
+                if (a.medium != null && a.medium.checksum != full?.checksum) image(a.medium, small = false)
+                image(full, small = true)
+                val motion = a.liveVideo
+                if (media && motion != null && settings.livePhotoAutoplay && motion.size in 1..GIF_MAX) mediaCache.prefetch(mediaUri(motion), motion.checksum)
+            }
+        }
+    }
+
     /** The photo at up to 4096 px, as a plain (software) bitmap the editor can work on. */
     suspend fun loadForEdit(asset: Asset): Bitmap? {
         val image = asset.displayImage ?: return null
