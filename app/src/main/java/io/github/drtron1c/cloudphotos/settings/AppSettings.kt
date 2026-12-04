@@ -155,7 +155,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     var sidebarCollapsed by str("sidebar_collapsed", "")
 
     var autoplayVideos by bool(Keys.AUTOPLAY, true)
-    var loopVideos by bool(Keys.LOOP, false)
+    /** On by default, as in iOS 18.2+ (Settings › Photos › Loop Videos). */
+    var loopVideos by bool(Keys.LOOP, true)
+    /** The video scrubber: iPhone's thin progress bar ("bar") or the strip of frames ("frames"). */
+    var videoScrubber by str("video_scrubber", "bar")
     var startMuted by bool(Keys.MUTED, false)
     var livePhotoAutoplay by bool(Keys.LIVE_AUTOPLAY, true)
 

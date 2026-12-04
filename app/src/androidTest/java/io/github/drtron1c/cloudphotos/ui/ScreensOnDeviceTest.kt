@@ -9,7 +9,16 @@ import android.graphics.Shader
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -53,6 +62,37 @@ class ScreensOnDeviceTest {
         instr.uiAutomation.executeShellCommand("input swipe $x ${dm.heightPixels * 3 / 4} $x ${dm.heightPixels / 4} 400").close()
         Thread.sleep(1500)
     }
+
+    /** A shell command, waited for. */
+    private fun sh(cmd: String) {
+        instr.uiAutomation.executeShellCommand(cmd).use { pfd ->
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        }
+    }
+
+    /** Where the control described [desc] is on screen (found through accessibility), or null. */
+    private fun findDesc(desc: String): android.graphics.Rect? {
+        val root = instr.uiAutomation.rootInActiveWindow ?: return null
+        val stack = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            val n = stack.removeLast()
+            if (n.contentDescription?.toString() == desc && n.isVisibleToUser) {
+                return android.graphics.Rect().also { n.getBoundsInScreen(it) }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.add(it) }
+        }
+        return null
+    }
+
+    private fun tapDesc(desc: String, fallbackX: Int, fallbackY: Int) {
+        val r = findDesc(desc)
+        android.util.Log.i("SCREENS", "tap $desc at ${r ?: "fallback"}")
+        if (r != null) sh("input tap ${r.centerX()} ${r.centerY()}") else sh("input tap $fallbackX $fallbackY")
+    }
+
+    /** The phone-sized frame the app is drawn in (dp), or null for the whole (tablet) screen. */
+    private var phone by mutableStateOf<Pair<Int, Int>?>(null)
 
     private val instr = InstrumentationRegistry.getInstrumentation()
     private val ctx = instr.targetContext
@@ -118,8 +158,31 @@ class ScreensOnDeviceTest {
         return Version("file://" + f.absolutePath, f.length(), f.name, "public.jpeg", out.width, out.height)
     }
 
+    /** Camera details like an iPhone photo's, so the info panel has something to show. */
+    private fun addCameraDetails(f: File) {
+        runCatching {
+            val e = ExifInterface(f)
+            e.setAttribute(ExifInterface.TAG_MAKE, "Apple")
+            e.setAttribute(ExifInterface.TAG_MODEL, "iPhone 15 Pro")
+            e.setAttribute(ExifInterface.TAG_LENS_MODEL, "iPhone 15 Pro back triple camera 6.765mm f/1.78")
+            e.setAttribute(ExifInterface.TAG_F_NUMBER, "1.78")
+            e.setAttribute(ExifInterface.TAG_EXPOSURE_TIME, "0.008333")
+            e.setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "6765/1000")
+            e.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, "24")
+            e.setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, "64")
+            e.setAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, "0/1")
+            e.saveAttributes()
+        }.onFailure { android.util.Log.w("SCREENS", "exif", it) }
+    }
+
     private fun sampleLibrary(): SampleLibrary {
         val dir = File(ctx.cacheDir, "sample-library").apply { deleteRecursively(); mkdirs() }
+        // A real (made-up) video for the video pages and the Live Photo's motion.
+        val clip = File(dir, "clip.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("quickstart.mp4").use { i -> clip.outputStream().use { i.copyTo(it) } }
+        val (cw, ch) = kit.shape(clip)
+        val clipVersion = Version("file://" + clip.absolutePath, clip.length(), "sample-clip", "com.apple.quicktime-movie", cw, ch)
+        val places = listOf(37.9715 to 23.7257, 38.7223 to -9.1393, 35.0116 to 135.7681, 51.5072 to -0.1276)
         val rnd = Random(26)
         val day = 86_400_000L
         val now = System.currentTimeMillis()
@@ -128,6 +191,8 @@ class ScreensOnDeviceTest {
         for (d in 0 until 14) repeat(1 + rnd.nextInt(5)) { dates += now - d * day - rnd.nextLong(day / 2) }
         repeat(90) { dates += now - 15 * day - rnd.nextLong(3 * 365 * day) }
         dates.sortDescending()
+        // Opened by the screenshots: the 4th oldest (Library shows oldest first). A Live Photo.
+        val shown = dates.size - 4
         val assets = dates.mapIndexed { i, t ->
             val tall = rnd.nextInt(3) == 0
             val pic = picture(rnd, if (tall) 900 else 1200, if (tall) 1200 else 900)
@@ -135,13 +200,19 @@ class ScreensOnDeviceTest {
             val full = save(pic, File(dir, "f$i.jpg"), 1200)
             pic.recycle()
             val video = i % 13 == 5
+            if (!video) addCameraDetails(File(dir, "f$i.jpg"))
+            val place = if (i == shown || i % 5 == 0) places[i % places.size] else null
             Asset(
                 id = "sample-$i", assetRecordName = "sample-asset-$i", assetRecordType = "CPLAsset", changeTag = "1",
                 date = t, addedDate = t + rnd.nextLong(day), isFavorite = i % 9 == 2, isHidden = false,
                 itemType = if (video) "com.apple.quicktime-movie" else "public.jpeg",
                 filename = if (video) "IMG_${1000 + i}.MOV" else "IMG_${1000 + i}.JPG",
-                width = full.width, height = full.height, isVideo = video, durationSec = if (video) 3.0 + i % 40 else null,
-                thumb = thumb, medium = full, edited = null, original = if (video) null else full, liveVideo = null, videoMedium = null,
+                width = if (video) cw else full.width, height = if (video) ch else full.height, isVideo = video,
+                durationSec = if (video) 3.0 + i % 40 else null,
+                thumb = thumb, medium = full, edited = null, original = if (video) clipVersion else full,
+                liveVideo = if (i == shown) clipVersion else null, videoMedium = null,
+                latitude = place?.first, longitude = place?.second,
+                caption = if (i == shown) "Evening light over the hills" else null,
             )
         }
         val albums = listOf("Holiday", "Family", "Garden", "Friends", "Food", "Walks").mapIndexed { k, name ->
@@ -167,6 +238,9 @@ class ScreensOnDeviceTest {
         s.themeMode = "light"
         s.libraryView = "all"
         s.startTab = "library"
+        s.newestOnTop = false
+        s.livePhotoAutoplay = false
+        s.autoplayVideos = true
         lateinit var vm: MainViewModel
         ui { activity ->
             vm = MainViewModel(app)
@@ -174,7 +248,12 @@ class ScreensOnDeviceTest {
             activity.enableEdgeToEdge()
             activity.setContent {
                 CloudPhotosTheme(themeMode = s.themeMode, accentIndex = s.accent) {
-                    CompositionLocalProvider(LocalGlassEnabled provides (s.liquidGlass && glassSupported())) { AppRoot(vm) }
+                    CompositionLocalProvider(LocalGlassEnabled provides (s.liquidGlass && glassSupported())) {
+                        Box(Modifier.fillMaxSize()) {
+                            val frame = phone
+                            Box(if (frame != null) Modifier.size(frame.first.dp, frame.second.dp) else Modifier.fillMaxSize()) { AppRoot(vm) }
+                        }
+                    }
                 }
             }
         }
@@ -206,12 +285,64 @@ class ScreensOnDeviceTest {
             shot("search-$mode")
             ui { vm.goHome(Tab.Library) }
             Thread.sleep(1000)
-            val key = vm.list(AlbumSpec.LIBRARY).key
+            val lib = vm.list(AlbumSpec.LIBRARY)
+            val key = lib.key
+            val dm = ctx.resources.displayMetrics
+            val w = dm.widthPixels
+            val h = dm.heightPixels
+            val d = dm.density
+            // The viewer, iPad layout: actions top right, thumbnails along the bottom.
             ui { vm.open(Route.Viewer(key, 3)) }
             shot("viewer-$mode", 3500)
+            // The ••• menu.
+            tapDesc("More", w - (36 * d).toInt(), (60 * d).toInt())
+            shot("viewer-menu-$mode", 1500)
+            sh("input keyevent 4")
+            Thread.sleep(800)
+            // The LIVE badge's effects menu.
+            tapDesc("Live Photo effects", (60 * d).toInt(), (110 * d).toInt())
+            shot("viewer-live-$mode", 1500)
+            sh("input keyevent 4")
+            Thread.sleep(800)
+            // Swipe up for the info panel.
+            sh("input swipe ${w / 2} ${h * 6 / 10} ${w / 2} ${h / 5} 350")
+            shot("viewer-info-$mode", 3000)
+            sh("input keyevent 4")
+            Thread.sleep(1200)
+            // Tap: the bars go (full screen, black).
+            sh("input tap ${w / 2} ${h / 2}")
+            shot("viewer-full-$mode", 2000)
+            sh("input tap ${w / 2} ${h / 2}")
+            Thread.sleep(1000)
+            // Drag the thumbnails along: the photo above follows.
+            val strip = findDesc("Thumbnails")
+            android.util.Log.i("SCREENS", "strip at $strip")
+            val sy = strip?.centerY() ?: (h - (90 * d).toInt())
+            sh("input swipe ${w / 2} $sy ${w / 2 - (300 * d).toInt()} $sy 600")
+            shot("viewer-strip-$mode", 2500)
+            ui { vm.back() }
+            Thread.sleep(800)
+            // A video: Play/Pause, the progress bar and the speaker.
+            val videoAt = lib.count - 1 - 5
+            ui { vm.open(Route.Viewer(key, videoAt)) }
+            shot("viewer-video-$mode", 4000)
+            ui { vm.back() }
+            Thread.sleep(800)
+            // iPhone layout (a phone-sized window): toolbar along the bottom, thumbnails above it.
+            ui { phone = 412 to 880; vm.open(Route.Viewer(key, 3)) }
+            shot("phone-viewer-$mode", 3500)
+            val pw = (412 * d).toInt()
+            sh("input swipe ${pw / 2} ${(880 * d * 0.55f).toInt()} ${pw / 2} ${(880 * d * 0.2f).toInt()} 350")
+            shot("phone-info-$mode", 3000)
+            sh("input keyevent 4")
+            Thread.sleep(1000)
+            ui { vm.back(); vm.open(Route.Viewer(key, videoAt)) }
+            shot("phone-video-$mode", 4000)
+            ui { vm.back(); phone = null }
+            Thread.sleep(800)
             ui { vm.open(Route.Editor(key, 3)) }
             shot("editor-$mode", 3500)
-            ui { vm.back(); vm.back() }
+            ui { vm.back() }
             Thread.sleep(1000)
         }
     }

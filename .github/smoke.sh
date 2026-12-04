@@ -119,7 +119,7 @@ if [ -f "$TEST" ]; then
   # sideways, to compare with Apple's Photos.
   adb shell rm -f "/sdcard/Download/ui-*.png"
   adb shell wm size 3048x2032; adb shell wm density 360; sleep 5
-  timeout 420 adb shell am instrument -r -w -e class io.github.drtron1c.cloudphotos.ui.ScreensOnDeviceTest -e screens 1 \
+  timeout 600 adb shell am instrument -r -w -e class io.github.drtron1c.cloudphotos.ui.ScreensOnDeviceTest -e screens 1 \
     io.github.drtron1c.cloudphotos.test/androidx.test.runner.AndroidJUnitRunner > $OUT/screens-test.txt 2>&1
   adb shell wm size reset; adb shell wm density reset; sleep 3
   mkdir -p $OUT/screens

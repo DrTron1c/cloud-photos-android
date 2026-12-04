@@ -1,5 +1,16 @@
 # Cloud Photos change log
 
+## Build 28 · The viewer, like iPhone's and iPad's
+- **Thumbnails along the bottom** — like iOS's scrubber: the photos either side as slim slices, the one on screen opened out to its shape. It follows as you swipe; drag or flick it to run through the album (the photo follows), or tap one to jump to it.
+- **Title like iOS** — where the photo was taken (worked out on this device) over the day and time, at the top left beside Back.
+- **iPad layout** — on tablets Share, Favourite, Info, Edit and Delete sit at the top right with •••, as in iPadOS 26; phones keep them along the bottom.
+- **Info panel like iPhone's** — swipe up on a photo (or tap Info) and it rises from the bottom while the photo moves up above it: caption, the date, a camera card (iPhone model, lens, megapixels, size, file type, and ISO, focal length, exposure, aperture and shutter speed read from the photo on this device), and where it was taken. Swipe down, tap the photo or Info again to put it away.
+- **Video controls like iPhone's** — Play/Pause, a thin progress bar and the speaker. Drag the bar to scrub frame by frame with the exact time showing; tap it to jump. The frame strip is still there: Settings › Video scrubber › Frame Strip. Speed, picture in picture and Save Frame moved to •••.
+- **Videos loop**, as iPhone's do by default (Settings › Loop videos to turn it off). GIFs just play, with no video controls, as on iPhone.
+- **••• menu in iPhone's order** — Copy, Hide, Slideshow, Add to Album, then Paste Edits, Show in All Photos and Show on Map, then the extras; iOS-style menus with the symbols on the right.
+- **LIVE badge** — a glass badge under the title with Live, Loop, Bounce, Long Exposure and Live Off.
+- **Edit on videos** opens trimming, like iPhone's video editor.
+
 ## Build 27 · Looks like iPad's Photos
 - **Library** — Years, Months and All, as in iOS 26 (a month opens All right at that month). Select and Sort & Filter sit at the top right; your account button moved to Collections, as on iPhone and iPad.
 - **Collections in iOS 26's order** — Recent Days, People & Pets, Pinned, Memories, Albums, Shared Albums, Media Types, Utilities. Each section folds away with its arrow; ••• has Large, Small and Mixed Grid, Collapse All and Reorder; Reorder (also at the bottom) lets you drag the sections into your own order. Media Types and Utilities are two rows of buttons.

@@ -1032,6 +1032,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         stack.add(route)
     }
 
+    /** The viewer's "Show in All Photos": the Library's All view, scrolled to [a]. */
+    fun showInAllPhotos(a: Asset) {
+        val lib = list(AlbumSpec.LIBRARY)
+        var pos = lib.indexOf(a.id)
+        if (pos < 0) {
+            val rank = index.entries.indexOfFirst { it.id == a.id }
+            if (rank >= 0) pos = (lib as? AssetList)?.positionOfRank(rank) ?: -1
+        }
+        if (pos < 0) { toast("Still organising your library…"); return }
+        settings.libraryView = "all"
+        settings.libraryFilter = "all"
+        settings.librarySort = "captured"
+        goHome(Tab.Library)
+        pendingJump = "all" to pos
+    }
+
     /** Sidebar / shortcut: straight to a tab. */
     fun goHome(t: Tab) {
         stack.clear()

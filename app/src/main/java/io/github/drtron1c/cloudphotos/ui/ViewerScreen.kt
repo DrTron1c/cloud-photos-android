@@ -167,6 +167,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Loop
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.SwapHoriz
+import io.github.drtron1c.cloudphotos.photos.AlbumSpec
 
 /** How far photos and videos zoom (× the fitted size). Full-resolution detail is loaded as you go in. */
 const val MAX_ZOOM = 16f
@@ -231,9 +243,18 @@ fun ViewerScreen(
     val count = list.count.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = startIndex.coerceIn(0, (count - 1).coerceAtLeast(0))) { count }
     var chrome by remember { mutableStateOf(!startFullScreen) }
-    var showInfo by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var speedMenu by remember { mutableStateOf(false) }
+    // The info panel: 0 down … 1 up; it follows your finger while you drag it.
+    var infoT by remember { mutableFloatStateOf(0f) }
+    var infoTarget by remember { mutableStateOf(false) }
+    var infoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Running through the thumbnail strip: the videos it passes over don't start.
+    var stripScrubbing by remember { mutableStateOf(false) }
+    // The video on screen, for the ••• menu (speed, picture in picture, save frame).
+    var videoHandle by remember { mutableStateOf<VideoHandle?>(null) }
+    val framesMode = s.videoScrubber == "frames"
     var addToAlbum by remember { mutableStateOf<Asset?>(null) }
     var liveTrigger by remember { mutableIntStateOf(0) }
     // Live Text: the photo's text laid over it, selectable (long-press, T or the Text button).
@@ -257,6 +278,27 @@ fun ViewerScreen(
     val focus = LocalFocusManager.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val flick = rememberFlickToDismissState(dismissThresholdRatio = 0.12f, rotateOnDrag = false)
+
+    fun animateInfo(open: Boolean, velocity: Float = 0f) {
+        infoTarget = open
+        if (open) chrome = true
+        infoJob?.cancel()
+        infoJob = scope.launch {
+            androidx.compose.animation.core.animate(
+                infoT, if (open) 1f else 0f, velocity,
+                androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 420f),
+            ) { v, _ -> infoT = v.coerceIn(0f, 1f) }
+        }
+    }
+    /** Let go of the panel: it goes the way it was flung, or wherever it's nearer. */
+    fun settleInfo(downVelocityPx: Float, panelPx: Float) {
+        val open = when {
+            downVelocityPx < -700f -> true
+            downVelocityPx > 700f -> false
+            else -> infoT > 0.5f
+        }
+        animateInfo(open, -downVelocityPx / panelPx.coerceAtLeast(1f))
+    }
     val close by rememberUpdatedState(onClose)
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -273,7 +315,8 @@ fun ViewerScreen(
         onDispose { vm.lastViewed = list.key to pager.currentPage }
     }
     // Settled on a new item: remember it (if enabled) and give Live Photos a quick play, like iPhone.
-    LaunchedEffect(pager.settledPage, list[pager.settledPage]?.id) {
+    LaunchedEffect(pager.settledPage, list[pager.settledPage]?.id, stripScrubbing) {
+        if (stripScrubbing) return@LaunchedEffect
         val a = list[pager.settledPage] ?: return@LaunchedEffect
         if (spec.editable) vm.noteViewed(a)
         if (inSplit) vm.viewingId = a.id
@@ -281,8 +324,8 @@ fun ViewerScreen(
     }
     DisposableEffect(inSplit) { onDispose { if (inSplit) vm.viewingId = null } }
     // Once the item on screen has had a moment to start, fetch its neighbours so swiping on is instant.
-    LaunchedEffect(pager.settledPage, count, covered) {
-        if (covered || count == 0) return@LaunchedEffect
+    LaunchedEffect(pager.settledPage, count, covered, stripScrubbing) {
+        if (covered || count == 0 || stripScrubbing) return@LaunchedEffect
         delay(350)
         vm.prefetchAround(list, pager.settledPage)
     }
@@ -317,12 +360,17 @@ fun ViewerScreen(
     }
     val currentText = list[pager.currentPage]?.let { textStateOf(it.id) }
     androidx.activity.compose.BackHandler(enabled = currentText?.active == true && !covered) { currentText?.clear() }
+    androidx.activity.compose.BackHandler(enabled = infoTarget && currentText?.active != true && !covered) { animateInfo(false) }
 
     KeyShortcuts(vm, level, enabled = !covered && !vm.inPip) { e ->
         val a = list[pager.currentPage]
         val code = e.keyCode
         when {
-            code == KeyEvent.KEYCODE_ESCAPE -> { val t = a?.let { textStateOf(it.id) }; if (t?.active == true) t.clear() else onClose(); true }
+            code == KeyEvent.KEYCODE_ESCAPE -> {
+                val t = a?.let { textStateOf(it.id) }
+                if (t?.active == true) t.clear() else if (infoTarget) animateInfo(false) else onClose()
+                true
+            }
             code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_PAGE_DOWN -> {
                 if (pager.currentPage < count - 1) scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }; true
             }
@@ -342,8 +390,14 @@ fun ViewerScreen(
                 else if (code == KeyEvent.KEYCODE_SPACE) { if (a.isLive) liveTrigger++ else chrome = !chrome; true } else false
             }
             code == KeyEvent.KEYCODE_F || code == KeyEvent.KEYCODE_PERIOD -> { if (editable) vm.toggleFavorite(a); true }
-            code == KeyEvent.KEYCODE_I -> { showInfo = !showInfo; true }
-            code == KeyEvent.KEYCODE_E -> { if (editable && !a.isVideo) vm.open(Route.Editor(list.key, pager.currentPage)); true }
+            code == KeyEvent.KEYCODE_I -> { animateInfo(!infoTarget); true }
+            code == KeyEvent.KEYCODE_E -> {
+                if (editable && !a.isGif) {
+                    if (!a.isVideo) vm.open(Route.Editor(list.key, pager.currentPage))
+                    else if (vm.canUpload) vm.open(Route.Trim(list.key, pager.currentPage))
+                }
+                true
+            }
             code == KeyEvent.KEYCODE_T -> { if (!a.isVideo) readText(a); true }
             code == KeyEvent.KEYCODE_L -> { if (a.isLive) liveTrigger++; true }
             code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL -> {
@@ -394,13 +448,62 @@ fun ViewerScreen(
     val viewerGlass = if (LocalGlassEnabled.current) rememberGlassBackdrop() else null
     val glassOn = viewerGlass != null
     CompositionLocalProvider(LocalGlassBackdrop provides viewerGlass) {
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .onGloballyPositioned { viewerBox = it.boundsInRoot() }
             .drawBehind { drawRect(baseBg.copy(alpha = fade * (if (heroOn) motion!!.progress.value else 1f))) },
     ) {
+        // iPad (and any wide, tall window): the actions sit top right, as in iPadOS; iPhone: along the bottom.
+        val regular = maxWidth >= 700.dp && maxHeight >= 500.dp
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val panelHeight = (maxHeight * 0.52f).coerceIn(300.dp, 560.dp)
+        val panelPx = with(density) { panelHeight.toPx() }
+        val topBarPx = with(density) { (statusTop + 64.dp).toPx() }
+        // Where the controls along the bottom (thumbnails or video controls) sit.
+        val controlsBottom = if (regular) navBottom + 14.dp else navBottom + 74.dp
+        val stripHeight = if (regular) 50.dp else 42.dp
         val flickedAway = flick.gestureState is FlickToDismissState.GestureState.Dismissed
+        // Swipe up on the photo for its info; with the panel up, swipe down (or tap the photo) to put it away.
+        Box(
+            Modifier.fillMaxSize().pointerInput(regular, panelPx) {
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (vm.inPip || covered) return@awaitEachGesture
+                    var total = androidx.compose.ui.geometry.Offset.Zero
+                    var claimed = false
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    while (true) {
+                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (!claimed && ev.changes.count { it.pressed } > 1) break
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) {
+                            if (claimed) settleInfo(tracker.calculateVelocity().y, panelPx)
+                            break
+                        }
+                        val d = ch.position - ch.previousPosition
+                        tracker.addPosition(ch.uptimeMillis, ch.position)
+                        if (!claimed) {
+                            total += d
+                            if (kotlin.math.abs(total.y) > slop && kotlin.math.abs(total.y) > kotlin.math.abs(total.x) * 1.3f) {
+                                val up = total.y < 0
+                                if ((up && !zoomedIn) || (!up && infoT > 0.01f)) {
+                                    claimed = true
+                                    infoJob?.cancel()
+                                    if (up) chrome = true
+                                } else break
+                            } else if (kotlin.math.abs(total.x) > slop) break
+                        }
+                        if (claimed) {
+                            ch.consume()
+                            infoT = (infoT - d.y / panelPx).coerceIn(0f, 1f)
+                        }
+                    }
+                }
+            },
+        ) {
         FlickToDismiss(
             state = flick,
             modifier = Modifier
@@ -446,7 +549,17 @@ fun ViewerScreen(
                 beyondViewportPageCount = 1,
                 pageSpacing = 16.dp,
                 key = { it },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    // With the info panel up, the photo moves up (and shrinks if it must) to sit whole above it.
+                    val t = infoT
+                    if (t <= 0f) return@graphicsLayer
+                    val a = list[pager.currentPage]?.let { heroAspect(it) } ?: 0f
+                    val fitH = if (a > 0f) min(size.height, size.width / a) else size.height
+                    val avail = (size.height - panelPx - topBarPx).coerceAtLeast(1f)
+                    val k = 1f + (min(1f, avail / fitH) - 1f) * t
+                    scaleX = k; scaleY = k
+                    translationY = ((topBarPx + avail / 2f) - size.height / 2f) * t
+                },
             ) { page ->
                 val asset = list[page]
                 LaunchedEffect(page, asset == null) { list.ensure(page) }
@@ -457,15 +570,17 @@ fun ViewerScreen(
                     asset.isVideo || asset.isGif -> VideoPage(
                         vm = vm,
                         asset = asset,
-                        active = pager.settledPage == page && !covered,
+                        active = pager.settledPage == page && !covered && !stripScrubbing,
                         // Swiped more than halfway onto it: get the player going while the page settles.
-                        warm = pager.currentPage == page && pager.settledPage != page && !covered,
-                        chrome = showChrome && !dragging,
-                        controlsBottom = navBottom + 56.dp,
+                        warm = pager.currentPage == page && pager.settledPage != page && !covered && !stripScrubbing,
+                        chrome = showChrome && !dragging && !infoTarget,
+                        controlsBottom = controlsBottom,
+                        framesMode = framesMode,
                         editable = editable,
                         onTrim = { vm.open(Route.Trim(list.key, page)) },
                         onKeyTarget = { if (pager.settledPage == page) videoKey = it },
-                        onTap = { chrome = !chrome },
+                        onHandle = { h, on -> if (on) videoHandle = h else if (videoHandle === h) videoHandle = null },
+                        onTap = { if (infoTarget) animateInfo(false) else chrome = !chrome },
                         onZoomIn = { chrome = false },
                     )
                     else -> PhotoPage(
@@ -473,14 +588,14 @@ fun ViewerScreen(
                         asset = asset,
                         liveTrigger = if (pager.currentPage == page) liveTrigger else 0,
                         active = pager.settledPage == page,
-                        chrome = showChrome && !dragging,
+                        chrome = showChrome && !dragging && !infoTarget,
                         top = statusTop,
-                        controlsBottom = navBottom + 56.dp,
+                        controlsBottom = controlsBottom + stripHeight + 4.dp,
                         text = textRequest?.takeIf { it.id == asset.id }?.layout ?: vm.textLayoutOf(asset.id),
                         textRequest = textRequest?.takeIf { it.id == asset.id },
                         textState = textStateOf(asset.id),
                         onTextRequestHandled = { textRequest = textRequest?.let { r -> if (r.id == asset.id) r.copy(point = null, handled = true) else r } },
-                        onTap = { chrome = !chrome },
+                        onTap = { if (infoTarget) animateInfo(false) else chrome = !chrome },
                         onZoomIn = { chrome = false },
                         onZoomChange = { if (pager.currentPage == page) zoomedIn = it },
                         onLongPress = { point ->
@@ -497,263 +612,263 @@ fun ViewerScreen(
                 }
             }
         }
+        }
 
         val current = list[pager.currentPage]
+        // Videos have their own controls where the thumbnails go (GIFs play like photos, as on iPhone).
+        val videoHud = current != null && (current.isVideo || (current.isGif && framesMode))
+        val barsUp = showChrome && !dragging
 
+        // Shared Albums: likes and comments on the item on screen.
+        LaunchedEffect(current?.id, sharedAlbum) {
+            val a = current ?: return@LaunchedEffect
+            val album = sharedAlbum ?: return@LaunchedEffect
+            comments = null; commentsFor = a.id
+            vm.loadComments(album, a) { if (commentsFor == a.id) comments = it }
+        }
 
-        // Top bar
+        // The info panel rises over the lower part of the screen.
+        if (infoT > 0f && current != null) {
+            val panelLink = remember(panelPx) {
+                object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                    override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                        // Pulled part way down: pushing up raises the panel again before scrolling.
+                        if (available.y < 0f && infoT in 0.001f..0.999f) {
+                            val before = infoT
+                            infoT = (infoT - available.y / panelPx).coerceAtMost(1f)
+                            return androidx.compose.ui.geometry.Offset(0f, -(infoT - before) * panelPx)
+                        }
+                        return androidx.compose.ui.geometry.Offset.Zero
+                    }
+                    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                        // At the top and still pulling down: the panel comes down with your finger.
+                        if (available.y > 0f && source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                            infoJob?.cancel()
+                            infoT = (infoT - available.y / panelPx).coerceAtLeast(0f)
+                            return androidx.compose.ui.geometry.Offset(0f, available.y)
+                        }
+                        return androidx.compose.ui.geometry.Offset.Zero
+                    }
+                    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                        if (infoT < 0.999f) { settleInfo(available.y, panelPx); return available }
+                        return androidx.compose.ui.unit.Velocity.Zero
+                    }
+                }
+            }
+            val panelShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(panelHeight)
+                    .graphicsLayer { translationY = (1f - infoT) * size.height }
+                    .shadow(20.dp, panelShape)
+                    .clip(panelShape)
+                    .background(p.background)
+                    .nestedScroll(panelLink)
+                    // Taps on the panel stay on it (never reach the photo underneath).
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                InfoPanel(
+                    vm = vm,
+                    asset = current,
+                    editable = editable,
+                    onShowMap = { mapFor = current },
+                    bottomPadding = if (regular) navBottom + 24.dp else navBottom + 84.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // The actions: along the bottom on iPhone; top right on iPad. iOS 26 groups them in glass:
+        // Share on its own, Favourite / Info / Edit together, Delete on its own.
+        val enabled = current != null
+        val shareButton: @Composable () -> Unit = {
+            IconButton(onClick = { current?.let { a -> vm.share(listOf(a)) { context.startActivity(it) } } }, enabled = enabled) {
+                Icon(Icons.Outlined.Share, "Share", tint = p.label)
+            }
+        }
+        val infoButton: @Composable () -> Unit = {
+            IconButton(onClick = { animateInfo(!infoTarget) }, enabled = enabled) {
+                Icon(if (infoTarget) Icons.Filled.Info else Icons.Outlined.Info, if (infoTarget) "Hide Info" else "Info", tint = p.label)
+            }
+        }
+        val bar: ViewerBar = when {
+            !online -> ViewerBar(null, null) { infoButton() }
+            sharedAlbum != null -> ViewerBar(shareButton, null) {
+                val liked = comments?.any { it.isLike && it.byMe } == true && commentsFor == current?.id
+                IconButton(onClick = {
+                    val a = current ?: return@IconButton
+                    vm.toggleLike(sharedAlbum, a, comments.orEmpty()) { vm.loadComments(sharedAlbum, a) { comments = it } }
+                }, enabled = enabled && comments != null) {
+                    HeartIcon(on = liked, key = current?.id, tint = p.label, onLabel = "Unlike", offLabel = "Like")
+                }
+                val n = comments?.count { !it.isLike } ?: 0
+                TextButton(onClick = { commentsOpen = true }, enabled = enabled) {
+                    Text(if (n > 0) "Comments ($n)" else "Comment", fontSize = 15.sp, color = p.label)
+                }
+                infoButton()
+            }
+            spec.kind == AlbumKind.Deleted -> ViewerBar(null, null) {
+                current?.daysLeft()?.let { d ->
+                    Text(if (d == 1) "1 day" else "$d days", color = p.secondaryLabel, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                }
+                TextButton(onClick = { current?.let { vm.recover(listOf(it)) } }, enabled = enabled) {
+                    Text("Recover", fontSize = 17.sp)
+                }
+                infoButton()
+            }
+            else -> ViewerBar(
+                leading = shareButton,
+                trailing = if (!editable) null else ({
+                    IconButton(onClick = {
+                        if (s.confirmDelete) confirmDelete = true else current?.let { vm.delete(listOf(it)) }
+                    }, enabled = enabled) {
+                        Icon(Icons.Outlined.Delete, "Delete", tint = p.label)
+                    }
+                }),
+            ) {
+                if (editable) {
+                    IconButton(onClick = { current?.let { vm.toggleFavorite(it) } }, enabled = enabled) {
+                        HeartIcon(on = current?.isFavorite == true, key = current?.id, tint = p.label)
+                    }
+                }
+                infoButton()
+                // Edit: the editor for photos, trimming for videos (as iPhone's video editor opens on its trim).
+                if (editable && current != null && !current.isGif && (!current.isVideo || vm.canUpload)) {
+                    IconButton(onClick = {
+                        if (current.isVideo) vm.open(Route.Trim(list.key, pager.currentPage))
+                        else vm.open(Route.Editor(list.key, pager.currentPage))
+                    }) {
+                        Icon(Icons.Outlined.Tune, "Edit", tint = p.label)
+                    }
+                }
+            }
+        }
+
+        // The ••• menu: iPhone's items first, then this app's extras.
+        val moreMenu: @Composable () -> Unit = {
+            IosMenu(expanded = menu && current != null, onDismiss = { menu = false }) {
+                val a = current ?: return@IosMenu
+                val video = a.isVideo
+                val photo = !a.isVideo && !a.isGif
+                IosMenuItem("Copy", Icons.Outlined.ContentCopy) { menu = false; vm.copyToClipboard(a) }
+                if (editable && spec.kind != AlbumKind.Deleted) {
+                    val hidden = spec.kind == AlbumKind.Hidden || a.isHidden
+                    IosMenuItem(if (hidden) "Unhide" else "Hide", if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff) {
+                        menu = false; vm.setHidden(listOf(a), !hidden)
+                    }
+                }
+                IosMenuItem("Slideshow", Icons.Outlined.Slideshow) { menu = false; vm.open(Route.Slideshow(list.key, pager.currentPage)) }
+                if (editable) IosMenuItem("Add to Album", Icons.Outlined.Collections) { menu = false; addToAlbum = a }
+                IosMenuGap()
+                if (editable && photo && vm.copiedEdits != null) {
+                    IosMenuItem("Paste Edits", Icons.Outlined.ContentPaste) { menu = false; vm.pasteEdits(listOf(a)) }
+                }
+                if (spec.key != AlbumSpec.LIBRARY.key && online && !isPrivate(a)) {
+                    IosMenuItem("Show in All Photos", Icons.Outlined.PhotoLibrary) { menu = false; vm.showInAllPhotos(a) }
+                }
+                if (a.latitude != null && a.longitude != null) {
+                    IosMenuItem("Show on Map", Icons.Outlined.Map) { menu = false; mapFor = a }
+                }
+                if (a.isLive) IosMenuItem("Play Live Photo", Icons.Filled.MotionPhotosOn) { menu = false; liveTrigger++ }
+                if (photo) IosMenuItem("Text in Photo", Icons.Outlined.TextFields) { menu = false; readText(a) }
+                val h = videoHandle?.takeIf { it.assetId == a.id }
+                if (video && h != null) {
+                    IosMenuItem("Playback Speed", Icons.Outlined.Speed) { menu = false; speedMenu = true }
+                    IosMenuItem("Picture in Picture", Icons.Outlined.PictureInPictureAlt) { menu = false; h.player.playWhenReady = true; vm.enterPip() }
+                    IosMenuItem("Save Frame to Device", Icons.Outlined.PhotoCamera) { menu = false; h.saveFrame(false) }
+                    if (vm.canUpload) IosMenuItem("Save Frame as Photo", Icons.Outlined.AddPhotoAlternate) { menu = false; h.saveFrame(true) }
+                }
+                IosMenuGap()
+                if (online) IosMenuItem("Save to Device", Icons.Outlined.Download) { menu = false; vm.saveToDevice(listOf(a)) }
+                if (photo && online) {
+                    IosMenuItem("Use as Wallpaper", Icons.Outlined.Wallpaper) { menu = false; vm.useAsWallpaper(a) { context.startActivity(it) } }
+                    IosMenuItem("Print", Icons.Outlined.Print) { menu = false; context.findActivity()?.let { vm.print(a, it) } }
+                }
+                if (photo) IosMenuItem("Use as App Icon", Icons.Outlined.Apps) { menu = false; vm.useAsAppIcon(a) }
+            }
+            IosMenu(expanded = speedMenu, onDismiss = { speedMenu = false }) {
+                val h = videoHandle ?: return@IosMenu
+                val now = h.player.playbackParameters.speed
+                for (x in SPEEDS) {
+                    IosMenuItem(speedLabel(x), checked = x == now) { speedMenu = false; h.player.setPlaybackSpeed(x) }
+                }
+            }
+        }
+
+        // Top bar: back and the title on the left; ••• (and on iPad the actions) on the right.
         AnimatedVisibility(
-            visible = showChrome && !dragging,
+            visible = barsUp,
             enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { -it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            // A soft fade behind the date (iOS 26's scroll-edge effect) so it reads over any photo.
+            // A soft fade behind the title (iOS 26's scroll-edge effect) so it reads over any photo.
             Box(
                 Modifier.fillMaxWidth().height(statusTop + 76.dp)
                     .background(Brush.verticalGradient(listOf(p.background.copy(alpha = 0.92f), p.background.copy(alpha = 0.6f), p.background.copy(alpha = 0f)))),
             )
             Column(Modifier.fillMaxWidth().padding(top = statusTop + 6.dp, start = 12.dp, end = 12.dp)) {
-                // iOS 26: the controls float in their own glass — back on its own on the left, the
-                // rest grouped on the right — with the date and time between them.
                 Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassSurface(Modifier.size(48.dp), cornerRadius = null, elevation = 6.dp) {
-                        IconButton(onClick = onClose, modifier = Modifier.align(Alignment.Center)) {
+                    GlassCircle {
+                        IconButton(onClick = onClose) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "Back", tint = p.label, modifier = Modifier.padding(start = 6.dp))
                         }
                     }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(formatDay(current?.date ?: 0), color = p.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(formatTime(current?.date ?: 0), color = p.secondaryLabel, fontSize = 12.sp)
+                    Spacer(Modifier.width(12.dp))
+                    ViewerTitle(vm, current, Modifier.weight(1f))
+                    if (regular) {
+                        bar.leading?.let { b -> Spacer(Modifier.width(8.dp)); GlassCircle { b() } }
+                        Spacer(Modifier.width(8.dp))
+                        GlassCapsule { bar.middle() }
+                        bar.trailing?.let { b -> Spacer(Modifier.width(8.dp)); GlassCircle { b() } }
                     }
-                    GlassSurface(Modifier.height(48.dp), cornerRadius = null, elevation = 6.dp) {
-                    Row(Modifier.fillMaxHeight().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (current != null && current.latitude != null && current.longitude != null) {
-                        IconButton(onClick = { mapFor = current }) {
-                            Icon(Icons.Outlined.Public, "Show on map", tint = p.label)
-                        }
-                    }
-                    if (current != null && !current.isVideo && vm.settings.aiText) {
-                        IconButton(onClick = { readText(current) }) {
-                            Icon(Icons.Outlined.TextFields, "Text in photo", tint = p.label)
-                        }
-                    }
+                    Spacer(Modifier.width(8.dp))
                     Box {
-                        IconButton(onClick = { menu = true }, enabled = current != null) {
-                            Icon(Icons.Outlined.MoreHoriz, "More", tint = p.label)
-                        }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (current != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Slideshow") },
-                                    leadingIcon = { Icon(Icons.Outlined.Slideshow, null) },
-                                    onClick = { menu = false; vm.open(Route.Slideshow(list.key, pager.currentPage)) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Copy") },
-                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                                    onClick = { menu = false; vm.copyToClipboard(current) },
-                                )
-                                if (!current.isVideo) {
-                                    DropdownMenuItem(
-                                        text = { Text("Text in Photo") },
-                                        leadingIcon = { Icon(Icons.Outlined.TextFields, null) },
-                                        onClick = { menu = false; readText(current) },
-                                    )
-                                }
-                                if (online) {
-                                    DropdownMenuItem(
-                                        text = { Text("Save to Device") },
-                                        leadingIcon = { Icon(Icons.Outlined.Download, null) },
-                                        onClick = { menu = false; vm.saveToDevice(listOf(current)) },
-                                    )
-                                }
-                                if (editable) {
-                                    DropdownMenuItem(
-                                        text = { Text("Add to Album") },
-                                        leadingIcon = { Icon(Icons.Outlined.Collections, null) },
-                                        onClick = { menu = false; addToAlbum = current },
-                                    )
-                                }
-                                if (editable && !current.isVideo && vm.copiedEdits != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Paste Edits") },
-                                        leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
-                                        onClick = { menu = false; vm.pasteEdits(listOf(current)) },
-                                    )
-                                }
-                                if (!current.isVideo && online) {
-                                    DropdownMenuItem(
-                                        text = { Text("Use as Wallpaper") },
-                                        leadingIcon = { Icon(Icons.Outlined.Wallpaper, null) },
-                                        onClick = { menu = false; vm.useAsWallpaper(current) { context.startActivity(it) } },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Print") },
-                                        leadingIcon = { Icon(Icons.Outlined.Print, null) },
-                                        onClick = { menu = false; (context.findActivity())?.let { vm.print(current, it) } },
-                                    )
-                                }
-                                if (!current.isVideo) {
-                                    DropdownMenuItem(
-                                        text = { Text("Use as App Icon") },
-                                        leadingIcon = { Icon(Icons.Outlined.Apps, null) },
-                                        onClick = { menu = false; vm.useAsAppIcon(current) },
-                                    )
-                                }
-                                if (current.isLive) {
-                                    DropdownMenuItem(
-                                        text = { Text("Play Live Photo") },
-                                        leadingIcon = { Icon(Icons.Filled.MotionPhotosOn, null) },
-                                        onClick = { menu = false; liveTrigger++ },
-                                    )
-                                }
-                                if (editable && spec.kind != AlbumKind.Deleted) {
-                                    val hidden = spec.kind == AlbumKind.Hidden
-                                    DropdownMenuItem(
-                                        text = { Text(if (hidden) "Unhide" else "Hide") },
-                                        leadingIcon = { Icon(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null) },
-                                        onClick = { menu = false; vm.setHidden(listOf(current), !hidden) },
-                                    )
-                                }
+                        GlassCircle {
+                            IconButton(onClick = { menu = true }, enabled = current != null) {
+                                Icon(Icons.Outlined.MoreHoriz, "More", tint = p.label)
                             }
                         }
-                    }
-                    }
+                        moreMenu()
                     }
                 }
                 if (current?.isLive == true) {
-                    // iPhone's Live button: shows the effect, and opens Live, Loop, Bounce, Long Exposure, Live Off.
-                    val effect = vm.liveEffect(current.id)
-                    var effects by remember { mutableStateOf(false) }
-                    Row(Modifier.padding(start = 14.dp, bottom = 8.dp)) {
-                        Box {
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .pressScale()
-                                    .clickable(onClickLabel = "Live Photo effects") { effects = true }
-                                    .background(p.card)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    if (effect == LiveEffect.Off) Icons.Filled.MotionPhotosOff else Icons.Filled.MotionPhotosOn,
-                                    null, tint = p.label, modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(effect.badge, color = p.label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.label, modifier = Modifier.size(16.dp))
-                            }
-                            DropdownMenu(expanded = effects, onDismissRequest = { effects = false }) {
-                                for (e in LiveEffect.entries) {
-                                    DropdownMenuItem(
-                                        text = { Text(e.title) },
-                                        leadingIcon = {
-                                            if (e == effect) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp))
-                                        },
-                                        onClick = {
-                                            effects = false
-                                            vm.setLiveEffect(current.id, e)
-                                            if (e == LiveEffect.Live) liveTrigger++
-                                        },
-                                    )
-                                    if (e == LiveEffect.LongExposure) HorizontalDivider()
-                                }
-                            }
-                        }
-                    }
-                }
-                if (!current?.caption.isNullOrBlank()) {
-                    Text(
-                        current?.caption ?: "",
-                        color = p.label, fontSize = 14.sp,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    Spacer(Modifier.height(6.dp))
+                    LiveBadge(
+                        effect = vm.liveEffect(current.id),
+                        onPick = { e ->
+                            vm.setLiveEffect(current.id, e)
+                            if (e == LiveEffect.Live) liveTrigger++
+                        },
                     )
                 }
             }
         }
 
-        // Bottom toolbar
+        // Thumbnails along the bottom (for videos, their controls are here instead).
         AnimatedVisibility(
-            visible = showChrome && !dragging,
-            enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { it / 2 },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            visible = barsUp && !infoTarget && current != null && (stripScrubbing || !videoHud),
+            enter = fadeIn(tween(220)), exit = fadeOut(tween(160)),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = controlsBottom),
         ) {
-            val enabled = current != null
-            val share: @Composable () -> Unit = {
-                IconButton(onClick = { current?.let { a -> vm.share(listOf(a)) { context.startActivity(it) } } }, enabled = enabled) {
-                    Icon(Icons.Outlined.Share, "Share", tint = p.label)
-                }
-            }
-            val info: @Composable () -> Unit = {
-                IconButton(onClick = { showInfo = true }, enabled = enabled) {
-                    Icon(Icons.Outlined.Info, "Info", tint = p.label)
-                }
-            }
-            when {
-                !online -> ViewerToolbar(navBottom, null, null) { info() }
-                sharedAlbum != null -> {
-                    val liked = comments?.any { it.isLike && it.byMe } == true && commentsFor == current?.id
-                    LaunchedEffect(current?.id) {
-                        val a = current ?: return@LaunchedEffect
-                        comments = null; commentsFor = a.id
-                        vm.loadComments(sharedAlbum, a) { if (commentsFor == a.id) comments = it }
-                    }
-                    ViewerToolbar(navBottom, leading = share, trailing = null) {
-                        IconButton(onClick = {
-                            val a = current ?: return@IconButton
-                            vm.toggleLike(sharedAlbum, a, comments.orEmpty()) { vm.loadComments(sharedAlbum, a) { comments = it } }
-                        }, enabled = enabled && comments != null) {
-                            HeartIcon(on = liked, key = current?.id, tint = p.label, onLabel = "Unlike", offLabel = "Like")
-                        }
-                        val n = comments?.count { !it.isLike } ?: 0
-                        TextButton(onClick = { commentsOpen = true }, enabled = enabled) {
-                            Text(if (n > 0) "Comments ($n)" else "Comment", fontSize = 15.sp, color = p.label)
-                        }
-                        info()
-                    }
-                }
-                spec.kind == AlbumKind.Deleted -> ViewerToolbar(navBottom, null, null) {
-                    TextButton(onClick = { current?.let { vm.recover(listOf(it)) } }, enabled = enabled) {
-                        Text("Recover", fontSize = 17.sp)
-                    }
-                    info()
-                }
-                else -> ViewerToolbar(
-                    navBottom,
-                    leading = share,
-                    trailing = if (!editable) null else ({
-                        IconButton(onClick = {
-                            if (s.confirmDelete) confirmDelete = true else current?.let { vm.delete(listOf(it)) }
-                        }, enabled = enabled) {
-                            Icon(Icons.Outlined.Delete, "Delete", tint = p.label)
-                        }
-                    }),
-                ) {
-                    // iOS 18 and 26: Favourite, Info and Edit together in the middle.
-                    if (editable) {
-                        IconButton(onClick = { current?.let { vm.toggleFavorite(it) } }, enabled = enabled) {
-                            HeartIcon(on = current?.isFavorite == true, key = current?.id, tint = p.label)
-                        }
-                    }
-                    info()
-                    if (editable && current != null && !current.isVideo) {
-                        IconButton(onClick = { vm.open(Route.Editor(list.key, pager.currentPage)) }) {
-                            Icon(Icons.Outlined.Tune, "Edit", tint = p.label)
-                        }
-                    }
-                }
+            ThumbStrip(vm, list, pager, stripHeight, onScrubbing = { stripScrubbing = it })
+        }
+
+        // iPhone: the toolbar along the bottom.
+        if (!regular) {
+            AnimatedVisibility(
+                visible = barsUp,
+                enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                ViewerToolbar(navBottom, bar.leading, bar.trailing, bar.middle)
             }
         }
     }
     }
 
     val current = list[pager.currentPage]
-    if (showInfo && current != null) {
-        ModalBottomSheet(onDismissRequest = { showInfo = false }, containerColor = p.card) {
-            InfoSheet(vm, current, editable)
-        }
-    }
     if (confirmDelete && current != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -1079,6 +1194,47 @@ private fun PhotoPage(
     }
 }
 
+/** The viewer's actions, laid out along the bottom (iPhone) or top right (iPad). */
+private class ViewerBar(
+    val leading: (@Composable () -> Unit)?,
+    val trailing: (@Composable () -> Unit)?,
+    val middle: @Composable () -> Unit,
+)
+
+/** iPhone's LIVE badge under the title: shows the effect; tap for Live, Loop, Bounce, Long Exposure or Live Off. */
+@Composable
+private fun LiveBadge(effect: LiveEffect, onPick: (LiveEffect) -> Unit) {
+    val p = LocalPalette.current
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.padding(start = 2.dp)) {
+        GlassSurface(Modifier.height(30.dp), cornerRadius = null, elevation = 4.dp) {
+            Row(
+                Modifier.fillMaxHeight().clickable(onClickLabel = "Live Photo effects") { open = true }.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (effect == LiveEffect.Off) Icons.Filled.MotionPhotosOff else Icons.Filled.MotionPhotosOn, null, tint = p.label, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(effect.badge, color = p.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.label, modifier = Modifier.size(16.dp))
+            }
+        }
+        IosMenu(expanded = open, onDismiss = { open = false }) {
+            for (e in LiveEffect.entries) {
+                IosMenuItem(e.title, liveIcon(e), checked = e == effect) { open = false; onPick(e) }
+                if (e == LiveEffect.LongExposure) IosMenuGap()
+            }
+        }
+    }
+}
+
+private fun liveIcon(e: LiveEffect) = when (e) {
+    LiveEffect.Live -> Icons.Filled.MotionPhotosOn
+    LiveEffect.Loop -> Icons.Outlined.Loop
+    LiveEffect.Bounce -> Icons.Outlined.SwapHoriz
+    LiveEffect.LongExposure -> Icons.Outlined.BlurOn
+    LiveEffect.Off -> Icons.Filled.MotionPhotosOff
+}
+
 /**
  * iOS 26's bottom toolbar: a button on its own at each end (Share, Delete) and the rest grouped in
  * the middle, each in its own glass. Without Liquid Glass: one plain bar.
@@ -1166,9 +1322,11 @@ private fun VideoPage(
     warm: Boolean,
     chrome: Boolean,
     controlsBottom: Dp,
+    framesMode: Boolean,
     editable: Boolean,
     onTrim: () -> Unit,
     onKeyTarget: (((Int) -> Boolean)?) -> Unit,
+    onHandle: (VideoHandle, Boolean) -> Unit,
     onTap: () -> Unit,
     onZoomIn: () -> Unit,
 ) {
@@ -1266,6 +1424,17 @@ private fun VideoPage(
             val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MAX_ZOOM))
             HideBarsWhenZoomed(zoom, onZoomIn)
             var texture by remember(asset.id) { mutableStateOf<TextureView?>(null) }
+            // What the ••• menu needs (speed, picture in picture, save frame) while this is on screen.
+            val handle = remember(player) {
+                VideoHandle(asset.id, player) { toLibrary ->
+                    val bmp = texture?.bitmap
+                    if (bmp == null) vm.toast("The video isn't showing yet") else vm.saveFrame(asset, bmp, player.currentPosition, toLibrary)
+                }
+            }
+            DisposableEffect(handle, active) {
+                if (active) onHandle(handle, true)
+                onDispose { onHandle(handle, false) }
+            }
             // Always the whole video at rest, whatever its shape; pinch out returns here.
             FittedVideo(
                 player = player,
@@ -1275,21 +1444,32 @@ private fun VideoPage(
                 onShape = { videoSize = it },
                 onTexture = { texture = it },
             )
-            VideoControls(
-                vm = vm,
-                player = player,
-                visible = chrome && active,
-                startMuted = s.startMuted && !gif,
-                canTrim = editable && vm.canUpload && !gif,
-                onTrim = onTrim,
-                onSaveFrame = { toLibrary ->
-                    val bmp = texture?.bitmap
-                    if (bmp == null) vm.toast("The video isn't showing yet") else vm.saveFrame(asset, bmp, player.currentPosition, toLibrary)
-                },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = controlsBottom + 10.dp),
-                frames = frames,
-                hasSound = !gif,
-            )
+            when {
+                // The strip of frames (Settings › Video scrubber), with its own buttons.
+                framesMode -> VideoControls(
+                    vm = vm,
+                    player = player,
+                    visible = chrome && active,
+                    startMuted = s.startMuted && !gif,
+                    canTrim = editable && vm.canUpload && !gif,
+                    onTrim = onTrim,
+                    onSaveFrame = handle.saveFrame,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = controlsBottom + 10.dp),
+                    frames = frames,
+                    hasSound = !gif,
+                )
+                // GIFs just play, like on iPhone (the thumbnails stay along the bottom).
+                gif -> Unit
+                // iPhone's: Play/Pause, the progress bar and the speaker.
+                else -> VideoBar(
+                    player = player,
+                    frames = frames,
+                    visible = chrome && active,
+                    startMuted = s.startMuted,
+                    hasSound = true,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = controlsBottom),
+                )
+            }
         } else {
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) })
             Box(
@@ -1504,143 +1684,8 @@ private fun VideoControls(
     }
 }
 
-@Composable
-private fun InfoSheet(vm: MainViewModel, asset: Asset, editable: Boolean) {
-    val p = LocalPalette.current
-    val context = LocalContext.current
-    var caption by remember(asset.id) { mutableStateOf(asset.caption ?: "") }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
-        if (editable) {
-            OutlinedTextField(
-                value = caption,
-                onValueChange = { caption = it },
-                placeholder = { Text("Add a Caption") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (caption.trim() != (asset.caption ?: "")) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { vm.setCaption(asset, caption) }) { Text("Save Caption") }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-        } else if (!asset.caption.isNullOrBlank()) {
-            Text(asset.caption, color = p.label, fontSize = 16.sp)
-            Spacer(Modifier.height(10.dp))
-        }
-        TagsEditor(vm, asset.id)
-        Text(formatFullDate(asset.date), color = p.label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(14.dp))
-        InfoLine("Name", asset.filename)
-        val mp = if (asset.width > 0 && asset.height > 0) asset.width.toLong() * asset.height / 1_000_000.0 else 0.0
-        if (asset.width > 0) InfoLine("Size", "${asset.width} × ${asset.height}" + if (!asset.isVideo && mp >= 0.5) " • %.0f MP".format(mp) else "")
-        InfoLine("File size", formatBytes(asset.original?.size ?: 0))
-        InfoLine("Type", buildString {
-            append(Asset.extensionFor(asset.original?.fileType ?: asset.itemType, if (asset.isVideo) "Video" else "Photo"))
-            if (asset.isLive) append(" • Live Photo")
-            if (asset.isVideo && asset.durationSec != null) append(" • " + formatDuration(asset.durationSec))
-        })
-        val lat = asset.latitude
-        val lon = asset.longitude
-        if (lat != null && lon != null) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Text("Location", color = p.secondaryLabel, fontSize = 13.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Place, null, tint = p.accent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    val place = remember(lat, lon) { vm.placeLabel(lat, lon) }
-                    Column(Modifier.weight(1f)) {
-                        if (place != null) Text(place, color = p.label, fontSize = 16.sp)
-                        Text("%.5f, %.5f".format(lat, lon), color = if (place != null) p.secondaryLabel else p.label, fontSize = if (place != null) 13.sp else 16.sp)
-                    }
-                    TextButton(onClick = {
-                        vm.expectingExternal = true
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon")))
-                        }.onFailure { vm.toast("No maps app installed") }
-                    }) { Text("Open in Maps") }
-                }
-                Spacer(Modifier.height(6.dp))
-                HorizontalDivider(thickness = 0.5.dp, color = p.separator)
-            }
-        }
-        val names = remember(asset.id) { vm.namesIn(asset.id) }
-        if (names.isNotEmpty()) InfoLine("People", names.joinToString(", "))
-        if (asset.isEdited) InfoLine("Edited", "Yes — sharing and saving use the edited version")
-        if (asset.isFavorite) InfoLine("Favourite", "Yes")
-        if (asset.addedDate > 0) InfoLine("Added to iCloud", formatFullDate(asset.addedDate))
-    }
-}
-
-/** Star rating and keywords (iOS 27), kept on this device: tap a star (again to clear), add or remove keywords. */
-@Composable
-private fun TagsEditor(vm: MainViewModel, id: String) {
-    val p = LocalPalette.current
-    val tags = vm.tagsOf(id)
-    var keyword by remember(id) { mutableStateOf("") }
-    fun add() {
-        if (keyword.isNotBlank()) vm.setTags(id, vm.tagsOf(id).withKeyword(keyword))
-        keyword = ""
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        for (i in 1..5) {
-            val on = i <= tags.rating
-            Icon(
-                if (on) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                if (i == 1) "1 star" else "$i stars",
-                tint = if (on) Color(0xFFFFCC00) else p.secondaryLabel,
-                modifier = Modifier.size(34.dp).clip(CircleShape).pressScale()
-                    .clickable { vm.setTags(id, vm.tagsOf(id).rate(i)) }.padding(4.dp),
-            )
-        }
-    }
-    if (tags.keywords.isNotEmpty()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (k in tags.keywords) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(14.dp)).background(p.card).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(k, color = p.label, fontSize = 14.sp)
-                    Icon(
-                        Icons.Filled.Close, "Remove $k", tint = p.secondaryLabel,
-                        modifier = Modifier.padding(start = 2.dp).size(22.dp).clip(CircleShape)
-                            .clickable { vm.setTags(id, vm.tagsOf(id).withoutKeyword(k)) }.padding(4.dp),
-                    )
-                }
-            }
-        }
-    }
-    OutlinedTextField(
-        value = keyword,
-        onValueChange = { keyword = it },
-        placeholder = { Text("Add Keyword") },
-        singleLine = true,
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
-        trailingIcon = {
-            if (keyword.isNotBlank()) IconButton(onClick = { add() }) { Icon(Icons.Filled.Add, "Add keyword", tint = p.accent) }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Spacer(Modifier.height(12.dp))
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(label, color = p.secondaryLabel, fontSize = 13.sp)
-        Text(value, color = p.label, fontSize = 16.sp)
-        Spacer(Modifier.height(6.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = p.separator)
-    }
-}
-
 /** The photo's shape as the viewer shows it (from the pictures iCloud renders, which are upright). */
-private fun heroAspect(a: Asset): Float {
+internal fun heroAspect(a: Asset): Float {
     fun r(v: io.github.drtron1c.cloudphotos.photos.Version?) = v?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height }
     val still = if (a.isVideo) r(a.stillFor(a.playbackVideo)) else r(a.edited) ?: r(a.medium) ?: r(a.thumb)
     return still ?: if (a.width > 0 && a.height > 0) a.width.toFloat() / a.height else 0f

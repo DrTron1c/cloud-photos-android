@@ -235,6 +235,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Divider()
                 ToggleRow("Loop videos", "Play again from the start when they finish", s.loopVideos) { s.loopVideos = it }
                 Divider()
+                Segmented("Video scrubber", listOf("bar" to "Progress Bar", "frames" to "Frame Strip"), s.videoScrubber) { s.videoScrubber = it }
+                Divider()
                 ToggleRow("Start muted", "Turn sound on with the speaker button", s.startMuted) { s.startMuted = it }
                 Divider()
                 ToggleRow("Auto-play Live Photos", "Play the motion once when you swipe to one", s.livePhotoAutoplay) { s.livePhotoAutoplay = it }

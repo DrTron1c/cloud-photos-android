@@ -19,3 +19,5 @@
 -keep class io.github.drtron1c.cloudphotos.photos.PhotosApi { *; }
 -keepclassmembers class io.github.drtron1c.cloudphotos.ui.MainViewModel { *** openForPreview*(...); }
 -keepclassmembers class io.github.drtron1c.cloudphotos.AppGraph { *** setPhotos*(...); *** getPhotos*(...); }
+# The screenshot test writes camera details into its made-up photos.
+-keep class androidx.exifinterface.** { *; }
