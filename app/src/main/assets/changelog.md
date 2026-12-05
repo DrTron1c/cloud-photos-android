@@ -4,6 +4,7 @@
 - **Hidden really is hidden** — hidden photos and videos never appear anywhere but Hidden: not in Recently Saved (iCloud's date-added order includes them, so they're now taken out as they arrive), not in albums, media types, offline copies or Recently Viewed.
 - **Pin anything** — touch and hold any album, shared album, media type, utility, person, Memories or Places (in Collections or the sidebar) and choose Pin; it goes into Pinned at the top. Touch and hold a pinned one to Unpin. An album's ••• menu has Pin too.
 - **Frame by frame, like iPhone** — hold the video's progress bar for half a second and it opens out into the video's frames, one frame each; keep your finger down and drag to step frame by frame (with a tick for each). Let go and the frames stay a moment so you can carry on, then fold back into the bar.
+- **Always-on frames** — prefer the strip of frames showing all the time, as before? Settings › Video scrubber › Frame Strip.
 
 ## Build 28 · The viewer, like iPhone's and iPad's
 - **Thumbnails along the bottom** — like iOS's scrubber: the photos either side as slim slices, the one on screen opened out to its shape. It follows as you swipe; drag or flick it to run through the album (the photo follows), or tap one to jump to it.
