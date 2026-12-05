@@ -394,6 +394,8 @@ fun FrameStrip(
         }
     }
     val images = remember(state) { WeakHashMap<Bitmap, ImageBitmap>() }
+    // Holding still is timed on its own too: no touch events may come in while a finger rests.
+    val holdScope = rememberCoroutineScope()
     val timeAlpha by animateFloatAsState(if (state.showTime) 1f else 0f, tween(180), label = "time")
 
     Box(
@@ -423,6 +425,12 @@ fun FrameStrip(
                     times.addLast(down.uptimeMillis)
                     xs.addLast(down.position.x)
                     var ended = false
+                    var holdTimer: Job? = null
+                    fun restartHold() {
+                        holdTimer?.cancel()
+                        holdTimer = holdScope.launch { delay(HOLD_MS); held = true; state.zoomIn() }
+                    }
+                    restartHold()
                     try {
                         while (true) {
                             val ev = withTimeoutOrNull(40L) { awaitPointerEvent() }
@@ -452,6 +460,7 @@ fun FrameStrip(
                             if (abs(c.position.x - anchorX) > still) {
                                 anchorX = c.position.x
                                 stillSince = now
+                                restartHold()
                             } else if (now - stillSince >= HOLD_MS) {
                                 held = true
                                 state.zoomIn()
@@ -469,6 +478,7 @@ fun FrameStrip(
                             }
                         }
                     } finally {
+                        holdTimer?.cancel()
                         if (!ended) state.touchUp()
                     }
                 }
