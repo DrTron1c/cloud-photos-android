@@ -49,6 +49,7 @@ object Keys {
     const val PINNED = "pinned_collections"
     const val LIVE_EFFECTS = "live_effects"
     const val COPIED_EDITS = "copied_edits"
+    const val EDIT_RECIPES = "edit_recipes"
     const val COLLECTIONS_ORDER = "collections_order"
     const val COLLECTIONS_COLLAPSED = "collections_collapsed"
     const val COLLECTIONS_GRID = "collections_grid"
@@ -73,6 +74,7 @@ object Keys {
     const val SHARE_COMPATIBLE = "share_compatible"
     const val AI_PEOPLE = "ai_people"
     const val AI_TEXT = "ai_text"
+    const val SUBJECT_LIFT_ASKED = "subject_lift_asked"
     const val MEMORIES_NOTIFY = "memories_notify"
     const val MEMORIES_LAST_NOTIFIED = "memories_last_notified"
     const val MEMORY_MUSIC = "memory_music"
@@ -147,6 +149,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var liveEffects by str(Keys.LIVE_EFFECTS, "")
     /** The look last copied with Copy Edits (filter and Adjust values), for Paste Edits. */
     var copiedEdits by str(Keys.COPIED_EDITS, "")
+    /** The look of each edited copy saved from here (JSON, "filename|date" → recipe), for Copy Edits in the viewer; this device only. */
+    var editRecipes by str(Keys.EDIT_RECIPES, "")
     /** Collections: the sections' order (Reorder), which are collapsed, and the grid ("mixed", "large", "small"). */
     var collectionsOrder by str(Keys.COLLECTIONS_ORDER, "")
     var collectionsCollapsed by str(Keys.COLLECTIONS_COLLAPSED, "")
@@ -225,6 +229,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var aiPeople by bool(Keys.AI_PEOPLE, false)
     /** On-device AI: read the text in photos (search it, copy it). */
     var aiText by bool(Keys.AI_TEXT, false)
+    /** Asked once (first touch and hold on a photo) whether to get the subject-lifting model. */
+    var subjectLiftAsked by bool(Keys.SUBJECT_LIFT_ASKED, false)
 
     /** Daily "On This Day" notification. */
     var memoriesNotify by bool(Keys.MEMORIES_NOTIFY, false)

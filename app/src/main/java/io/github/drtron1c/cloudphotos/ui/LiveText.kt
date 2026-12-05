@@ -256,7 +256,7 @@ fun LiveTextLayer(
 
 /** The dark, rounded edit menu that floats over a selection (like iOS). */
 @Composable
-private fun SelectionMenu(modifier: Modifier, items: List<Pair<String, () -> Unit>>) {
+internal fun SelectionMenu(modifier: Modifier, items: List<Pair<String, () -> Unit>>) {
     Row(
         modifier
             .shadow(10.dp, RoundedCornerShape(12.dp))

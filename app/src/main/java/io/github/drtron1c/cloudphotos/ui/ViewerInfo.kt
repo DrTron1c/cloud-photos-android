@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import coil3.request.transformations
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -231,13 +232,31 @@ internal fun InfoPanel(
             }
 
             // People (named on this device)
-            val names = remember(asset.id) { vm.namesIn(asset.id) }
-            if (names.isNotEmpty()) {
+            // People: each one's face from this photo, in a circle (as iPhone), cropped on the device.
+            val faces = remember(asset.id) { vm.facesIn(asset.id) }
+            if (faces.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (n in names) {
+                    for ((n, box) in faces) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
                             Box(Modifier.size(48.dp).clip(CircleShape).background(headBg), contentAlignment = Alignment.Center) {
                                 Text(n.take(1).uppercase(), color = p.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                val v = asset.medium ?: asset.thumbnail
+                                if (v != null) {
+                                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                                    coil3.compose.AsyncImage(
+                                        model = remember(v.checksum, box.contentToString()) {
+                                            coil3.request.ImageRequest.Builder(ctx).data(vm.model(v))
+                                                .memoryCacheKey(v.checksum + "#face" + box.contentToString())
+                                                .diskCacheKey(v.checksum)
+                                                .transformations(FaceCrop(box))
+                                                .build()
+                                        },
+                                        contentDescription = n,
+                                        imageLoader = vm.imageLoader,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(n, color = p.label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

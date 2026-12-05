@@ -83,11 +83,11 @@ object LocalCopies {
     )
 
     /** A video frame (or any bitmap) as a JPEG in Pictures › Cloud Photos. */
-    fun saveBitmapToGallery(context: Context, bmp: Bitmap, name: String, dateTaken: Long): Uri {
+    fun saveBitmapToGallery(context: Context, bmp: Bitmap, name: String, dateTaken: Long, png: Boolean = false): Uri {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.MIME_TYPE, if (png) "image/png" else "image/jpeg")
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Cloud Photos")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
             if (dateTaken > 0) put(MediaStore.MediaColumns.DATE_TAKEN, dateTaken)
@@ -95,7 +95,7 @@ object LocalCopies {
         val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
             ?: throw IOException("Couldn't create a file in your gallery")
         try {
-            resolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) } ?: throw IOException("Couldn't write to your gallery")
+            resolver.openOutputStream(uri)?.use { bmp.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (png) 100 else 95, it) } ?: throw IOException("Couldn't write to your gallery")
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         } catch (e: Throwable) {
             runCatching { resolver.delete(uri, null, null) }

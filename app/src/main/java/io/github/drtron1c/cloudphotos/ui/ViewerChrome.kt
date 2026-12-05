@@ -10,8 +10,6 @@ import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -106,7 +104,7 @@ import kotlin.math.roundToInt
 /** iOS 26: one control in its own round glass (flat grey without Liquid Glass, as iOS 18). */
 @Composable
 internal fun GlassCircle(size: Dp = 48.dp, content: @Composable () -> Unit) {
-    GlassSurface(Modifier.size(size), cornerRadius = null, elevation = 6.dp) {
+    GlassSurface(Modifier.size(size), cornerRadius = null, elevation = 6.dp, interactive = true) {
         Box(Modifier.align(Alignment.Center)) { content() }
     }
 }
@@ -114,7 +112,7 @@ internal fun GlassCircle(size: Dp = 48.dp, content: @Composable () -> Unit) {
 /** iOS 26: related controls sharing one glass capsule. */
 @Composable
 internal fun GlassCapsule(height: Dp = 48.dp, content: @Composable () -> Unit) {
-    GlassSurface(Modifier.height(height), cornerRadius = null, elevation = 6.dp) {
+    GlassSurface(Modifier.height(height), cornerRadius = null, elevation = 6.dp, interactive = true) {
         Row(
             Modifier.fillMaxHeight().padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -148,51 +146,6 @@ internal fun ViewerTitle(vm: MainViewModel, asset: Asset?, modifier: Modifier = 
             color = p.secondaryLabel, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-/** iOS menu look: a rounded, raised panel; titles on the left, symbols on the right, groups split by a band. */
-@Composable
-internal fun IosMenu(expanded: Boolean, onDismiss: () -> Unit, offset: DpOffset = DpOffset(0.dp, 6.dp), content: @Composable ColumnScope.() -> Unit) {
-    val p = LocalPalette.current
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        offset = offset,
-        shape = RoundedCornerShape(18.dp),
-        containerColor = if (p.isDark) Color(0xFF252527) else Color(0xFFF9F9F9),
-        tonalElevation = 0.dp,
-        shadowElevation = 18.dp,
-        modifier = Modifier.widthIn(min = 250.dp),
-        content = content,
-    )
-}
-
-@Composable
-internal fun IosMenuItem(
-    title: String,
-    icon: ImageVector? = null,
-    destructive: Boolean = false,
-    checked: Boolean? = null,
-    onClick: () -> Unit,
-) {
-    val p = LocalPalette.current
-    val color = if (destructive) p.destructive else p.label
-    DropdownMenuItem(
-        text = { Text(title, color = color, fontSize = 17.sp) },
-        leadingIcon = checked?.let { on -> { if (on) Icon(Icons.Filled.Check, null, tint = color, modifier = Modifier.size(18.dp)) else Spacer(Modifier.size(18.dp)) } },
-        trailingIcon = icon?.let { { Icon(it, null, tint = color, modifier = Modifier.size(21.dp)) } },
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        colors = MenuDefaults.itemColors(),
-        modifier = Modifier.heightIn(min = 44.dp),
-    )
-}
-
-/** The wide gap between groups in an iOS menu. */
-@Composable
-internal fun IosMenuGap() {
-    val p = LocalPalette.current
-    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(6.dp).background(if (p.isDark) Color(0xFF151516) else Color(0xFFE6E6EA)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -497,8 +450,8 @@ internal fun VideoBar(
         }
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { it / 3 },
-            exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { it / 3 },
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

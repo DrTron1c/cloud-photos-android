@@ -498,7 +498,7 @@ private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     ) {
-        GlassSurface(Modifier.weight(1f, fill = false).widthIn(max = 420.dp).fillMaxWidth(), cornerRadius = null, elevation = 10.dp) {
+        GlassSurface(Modifier.weight(1f, fill = false).widthIn(max = 420.dp).fillMaxWidth(), cornerRadius = null, elevation = 10.dp, interactive = true) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -524,11 +524,10 @@ private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
             }
         }
         val searching = vm.tab == Tab.Search
-        GlassSurface(Modifier.size(TAB_BAR_HEIGHT.dp), cornerRadius = null, elevation = 10.dp) {
+        GlassSurface(Modifier.size(TAB_BAR_HEIGHT.dp), cornerRadius = null, elevation = 10.dp, interactive = true) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .pressScale(0.88f)
                     .clickable(interactionSource = null, indication = null) { pick(Tab.Search) }
                     .background(if (searching) (if (glass) p.accent.copy(alpha = 0.14f) else p.label.copy(alpha = 0.08f)) else Color.Transparent),
                 contentAlignment = Alignment.Center,

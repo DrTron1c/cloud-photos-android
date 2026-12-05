@@ -1190,11 +1190,55 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------- bursts ----------------
+
+    /** Every shot iCloud lists under Bursts, by burst (loaded the first time a burst photo is opened). */
+    private var burstIndex: Map<String, List<Asset>>? = null
+    private val burstLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The shots of [a]'s burst, oldest first — empty if it isn't one, or iCloud doesn't list its
+     * other shots. Never anything hidden or in Recently Deleted.
+     */
+    suspend fun burstFrames(a: Asset): List<Asset> {
+        val id = a.burstId ?: return emptyList()
+        if (offlineMode || a.isHidden || a.isDeleted) return emptyList()
+        val idx = burstLock.withLock {
+            burstIndex ?: runCatching { withContext(Dispatchers.IO) { loadBurstIndex() } }
+                .onFailure { android.util.Log.w("BURST", "couldn't list bursts: ${it.javaClass.simpleName}") }
+                .getOrNull()?.also { burstIndex = it }
+        } ?: return emptyList()
+        return idx[id].orEmpty().filter { !it.isHidden && !it.isDeleted }.distinctBy { it.id }.sortedBy { it.date }
+    }
+
+    private suspend fun loadBurstIndex(): Map<String, List<Asset>> {
+        val spec = AlbumSpec.BURSTS
+        val total = graph.photos.count(spec).coerceAtMost(5000)
+        val out = HashMap<String, MutableList<Asset>>()
+        var start = 0
+        while (start < total) {
+            val page = graph.photos.page(spec, start, 100)
+            if (page.isEmpty()) break
+            for (x in page) x.burstId?.let { out.getOrPut(it) { ArrayList() }.add(x) }
+            start += page.size
+        }
+        android.util.Log.i("BURST", "${out.size} bursts, ${out.values.sumOf { it.size }} shots")
+        return out
+    }
+
+    /** Burst "Keep Only Favourites": the shots not picked go to Recently Deleted (for 30 days). */
+    fun keepOnly(frames: List<Asset>, keep: Set<String>, done: () -> Unit = {}) {
+        val drop = frames.filter { it.id !in keep }
+        if (drop.isEmpty()) { done(); return }
+        burstIndex = null
+        delete(drop, done)
+    }
+
     fun delete(assets: List<Asset>, done: () -> Unit = {}) = batch(assets, {
         removeEverywhere(assets, except = AlbumSpec.RECENTLY_DELETED)
         index.remove(assets.map { it.id }.toSet())
         // Smart Search, People and Text never keep or search anything in Recently Deleted.
-        viewModelScope.launch { smart.forget(assets.map { it.id }.toSet()); vision.forget(assets.map { it.id }.toSet()) }
+        viewModelScope.launch { smart.forget(assets.map { it.id }.toSet()); vision.forget(assets.map { it.id }.toSet()); graph.subjects.forget(assets.map { it.id }.toSet()) }
         listFor(AlbumSpec.RECENTLY_DELETED)?.refresh()
         done()
     }) { a -> graph.photos.setDeleted(a, true) }
@@ -1210,7 +1254,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             removeEverywhere(assets, except = AlbumSpec.HIDDEN)
             index.remove(assets.map { it.id }.toSet())
             // …or in Hidden.
-            viewModelScope.launch { smart.forget(assets.map { it.id }.toSet()); vision.forget(assets.map { it.id }.toSet()) }
+            viewModelScope.launch { smart.forget(assets.map { it.id }.toSet()); vision.forget(assets.map { it.id }.toSet()); graph.subjects.forget(assets.map { it.id }.toSet()) }
             listFor(AlbumSpec.HIDDEN)?.refresh()
         } else {
             listFor(AlbumSpec.HIDDEN)?.removeAll(assets.map { it.id }.toSet())
@@ -1637,6 +1681,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun namesIn(assetId: String): List<String> = if (settings.aiPeople) vision.namesIn(assetId) else emptyList()
+    fun facesIn(assetId: String): List<Pair<String, FloatArray>> = if (settings.aiPeople) vision.facesIn(assetId) else emptyList()
 
     fun setAiPeople(on: Boolean) {
         settings.aiPeople = on
@@ -2234,6 +2279,126 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------- lifting subjects ----------------
+
+    /** The subject lifted from a photo: the cut-out, and where it sits in the photo (fractions). */
+    class Lifted(val assetId: String, val filename: String, val image: Bitmap, val box: android.graphics.RectF)
+
+    val subjects get() = graph.subjects
+    /** Asking (once) whether to download the subject-lifting model. */
+    var liftAsk by mutableStateOf(false)
+    val subjectLiftReady get() = graph.subjects.ready
+
+    private suspend fun loadForLift(asset: Asset): Bitmap? {
+        val image = asset.displayImage ?: return null
+        val app = getApplication<Application>()
+        val result = runCatching {
+            imageLoader.execute(
+                coil3.request.ImageRequest.Builder(app).data(model(image)).diskCacheKey(image.checksum)
+                    .size(2048).allowHardware(false).build()
+            )
+        }.getOrNull()
+        val bmp = (result as? coil3.request.SuccessResult)?.image?.toBitmap() ?: return null
+        return if (bmp.config == Bitmap.Config.HARDWARE) bmp.copy(Bitmap.Config.ARGB_8888, false) else bmp
+    }
+
+    /** Looks for the subject while you look at the photo, so touch and hold lifts it at once (never Hidden / Deleted). */
+    fun prepareSubject(asset: Asset) {
+        if (!graph.subjects.ready || asset.isVideo || asset.isGif || asset.isHidden || asset.isDeleted) return
+        if (graph.subjects.cached(asset.id) != null) return
+        viewModelScope.launch {
+            val bmp = loadForLift(asset) ?: return@launch
+            runCatching { graph.subjects.find(asset.id, bmp, remember = true) }
+        }
+    }
+
+    /**
+     * Touch and hold at [at] (fractions of the photo): the subject there, lifted — all on this
+     * device. [done] gets null if there's no subject there. The first time, asks about the
+     * download instead (and [done] isn't called).
+     */
+    fun liftSubject(asset: Asset, at: androidx.compose.ui.geometry.Offset?, private: Boolean, done: (Lifted?) -> Unit) {
+        if (at == null || asset.isVideo || asset.isGif) { done(null); return }
+        if (!graph.subjects.ready) {
+            if (!settings.subjectLiftAsked && !offlineMode && graph.subjects.pack.state.value !is ModelState.Downloading) {
+                settings.subjectLiftAsked = true
+                liftAsk = true
+                return
+            }
+            done(null); return
+        }
+        viewModelScope.launch {
+            val lifted = runCatching {
+                val bmp = loadForLift(asset) ?: return@runCatching null
+                val mask = graph.subjects.find(asset.id, bmp, remember = !private) ?: return@runCatching null
+                val one = withContext(Dispatchers.Default) { mask.pick(at.x, at.y) } ?: return@runCatching null
+                val cut = withContext(Dispatchers.Default) { io.github.drtron1c.cloudphotos.ai.SubjectLift.cutOut(bmp, one) } ?: return@runCatching null
+                Lifted(asset.id, asset.filename, cut.first, cut.second)
+            }.onFailure { if (it is CancellationException) throw it; android.util.Log.w("LIFT", "couldn't lift: ${it.javaClass.simpleName}") }
+                .getOrNull()
+            done(lifted)
+        }
+    }
+
+    /** Get (or remove) the subject-lifting model. */
+    fun setSubjectLift(on: Boolean) {
+        settings.subjectLiftAsked = true
+        if (!on) { graph.subjects.delete(); return }
+        if (graph.subjects.ready) return
+        viewModelScope.launch {
+            val ok = graph.subjects.pack.download(http)
+            toast(if (ok) "Ready — touch and hold a photo's subject to lift it" else "Couldn't download the model")
+        }
+    }
+
+    private fun liftFile(l: Lifted): File {
+        val app = getApplication<Application>()
+        val dir = File(app.cacheDir, "lift").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        return File(dir, l.filename.substringBeforeLast('.') + "_subject.png").also { f ->
+            f.outputStream().use { l.image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    fun copyLifted(l: Lifted) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) { liftFile(l) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file)
+            app.getSystemService(android.content.ClipboardManager::class.java)
+                ?.setPrimaryClip(android.content.ClipData.newUri(app.contentResolver, "Subject", uri))
+            toast("Copied")
+        }
+    }
+
+    fun shareLifted(l: Lifted, start: (android.content.Intent) -> Unit) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) { liftFile(l) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/png")
+                .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            expectingExternal = true
+            start(android.content.Intent.createChooser(send, null))
+        }
+    }
+
+    fun saveLifted(l: Lifted) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    LocalCopies.saveBitmapToGallery(app, l.image, l.filename.substringBeforeLast('.') + "_subject.png", System.currentTimeMillis(), png = true)
+                }
+                toast("Saved to Gallery › Cloud Photos")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast(friendly(e))
+            }
+        }
+    }
+
     /** The photo at up to 4096 px, as a plain (software) bitmap the editor can work on. */
     suspend fun loadForEdit(asset: Asset): Bitmap? {
         val image = asset.displayImage ?: return null
@@ -2262,6 +2427,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast("Edits copied")
     }
 
+    /**
+     * The look of each edited copy saved from here, so Copy Edits works on it in the viewer later
+     * (iCloud doesn't keep an edit recipe this app could read). Newest 200, on this device only.
+     */
+    private fun recipeKey(filename: String, date: Long) = filename.lowercase() + "|" + date
+
+    private fun rememberRecipe(filename: String, date: Long, r: EditRecipe) {
+        if (r.isOriginal) return
+        val o = runCatching { org.json.JSONObject(settings.editRecipes) }.getOrNull() ?: org.json.JSONObject()
+        val k = recipeKey(filename, date)
+        o.remove(k)
+        o.put(k, r.encode())
+        while (o.length() > 200) o.remove(o.keys().next())
+        settings.editRecipes = o.toString()
+    }
+
+    /** The look of [a], if it's an edited copy saved from this app. */
+    fun recipeOf(a: Asset): EditRecipe? {
+        if (settings.editRecipes.isBlank()) return null
+        val o = runCatching { org.json.JSONObject(settings.editRecipes) }.getOrNull() ?: return null
+        return EditRecipe.decode(o.optString(recipeKey(a.filename, a.date)))
+    }
+
     /** Paste Edits on photos (each saved as a new photo, like every edit here). */
     fun pasteEdits(assets: List<Asset>) {
         val r = copiedEdits ?: return
@@ -2277,7 +2465,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         EditRender.render(getApplication<Application>().cacheDir, a, bmp, EditGeometry(), floatArrayOf(0f, 0f, 1f, 1f), r, emptyList())
                     }
                     try {
-                        graph.photos.upload(file, "${a.filename.substringBeforeLast('.')}_edit.JPG", a.date)
+                        val name = "${a.filename.substringBeforeLast('.')}_edit.JPG"
+                        graph.photos.upload(file, name, a.date)
+                        rememberRecipe(name, a.date, r)
                         ok++
                     } finally {
                         file.delete()
@@ -2313,6 +2503,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val base = asset.filename.substringBeforeLast('.')
                 try {
                     graph.photos.upload(file, "${base}_edit.JPG", asset.date)
+                    rememberRecipe("${base}_edit.JPG", asset.date, recipe)
                 } finally {
                     file.delete()
                 }

@@ -365,6 +365,22 @@ class Vision(context: Context) {
         }.distinct()
     }
 
+    /** The named people in one photo, each with where their face is (for Info's face circles). */
+    fun facesIn(id: String): List<Pair<String, FloatArray>> {
+        val list = faces?.get(id) ?: return emptyList()
+        val ppl = people ?: return emptyList()
+        val out = LinkedHashMap<String, FloatArray>()
+        for (r in list) {
+            val v = FloatArray(r.emb.q.size) { r.emb.q[it] * r.emb.scale }
+            var bp: Person? = null
+            var bs = -1f
+            for (p in ppl) for (proto in p.protos) { val s = dot(v, proto); if (s > bs) { bs = s; bp = p } }
+            val name = bp?.takeIf { bs >= JOIN && it.name.isNotBlank() && !it.hidden }?.name ?: continue
+            if (name !in out) out[name] = r.box
+        }
+        return out.toList()
+    }
+
     fun person(id: String): Person? = people?.firstOrNull { it.id == id }
     fun namedPeople(): List<Person> = people?.filter { it.name.isNotBlank() && !it.hidden }.orEmpty()
 

@@ -79,7 +79,6 @@ import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -144,9 +143,6 @@ import io.github.drtron1c.cloudphotos.photos.MediaList
 import io.github.drtron1c.cloudphotos.photos.Version
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import me.saket.telephoto.flick.FlickToDismiss
-import me.saket.telephoto.flick.FlickToDismissState
-import me.saket.telephoto.flick.rememberFlickToDismissState
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.ZoomableContentLocation
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
@@ -162,8 +158,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Tune
@@ -247,6 +241,12 @@ fun ViewerScreen(
     val pager = rememberPagerState(initialPage = startIndex.coerceIn(0, (count - 1).coerceAtLeast(0))) { count }
     var chrome by remember { mutableStateOf(!startFullScreen) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmHide by remember { mutableStateOf(false) }
+    // A burst photo: its shots (when iCloud lists them), and picking the keepers.
+    var burst by remember { mutableStateOf<Pair<String, List<Asset>>?>(null) }
+    var burstPicking by remember { mutableStateOf(false) }
+    // Touch and hold a subject: lifted off the photo (on this device), with Copy / Share… / Save.
+    var lifted by remember { mutableStateOf<MainViewModel.Lifted?>(null) }
     var menu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
     // The info panel: 0 down … 1 up; it follows your finger while you drag it.
@@ -280,7 +280,13 @@ fun ViewerScreen(
     var videoKey by remember { mutableStateOf<((Int) -> Boolean)?>(null) }
     val focus = LocalFocusManager.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val flick = rememberFlickToDismissState(dismissThresholdRatio = 0.12f, rotateOnDrag = false)
+    // Pull the photo down to close it: it follows your finger (any way) and shrinks as it comes
+    // down, with the album showing behind — let go and it lands back in its thumbnail, like iPhone.
+    var pull by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var pullFrom by remember { mutableStateOf(androidx.compose.ui.graphics.TransformOrigin.Center) }
+    var pulling by remember { mutableStateOf(false) }
+    var pulledAway by remember { mutableStateOf(false) }
+    var pullJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun animateInfo(open: Boolean, velocity: Float = 0f) {
         infoTarget = open
@@ -310,9 +316,6 @@ fun ViewerScreen(
 
     // A hardware keyboard drives the viewer, not a search field left focused underneath.
     LaunchedEffect(Unit) { runCatching { focus.clearFocus(force = true) } }
-    LaunchedEffect(flick.gestureState) {
-        if (flick.gestureState is FlickToDismissState.GestureState.Dismissed) close()
-    }
     LaunchedEffect(list.count) { if (list.count == 0) close() }
     DisposableEffect(Unit) {
         onDispose { vm.lastViewed = list.key to pager.currentPage }
@@ -362,6 +365,16 @@ fun ViewerScreen(
             }
         }
     }
+    // Subject lifting: found while you look at the photo, so touch and hold is instant (never Hidden / Deleted).
+    LaunchedEffect(pager.settledPage, list[pager.settledPage]?.id, covered, stripScrubbing) {
+        lifted = null
+        if (covered || stripScrubbing || !vm.subjectLiftReady) return@LaunchedEffect
+        val a = list[pager.settledPage] ?: return@LaunchedEffect
+        if (a.isVideo || a.isGif || isPrivate(a)) return@LaunchedEffect
+        delay(900)
+        vm.prepareSubject(a)
+    }
+    androidx.activity.compose.BackHandler(enabled = lifted != null && !covered) { lifted = null }
     val currentText = list[pager.currentPage]?.let { textStateOf(it.id) }
     androidx.activity.compose.BackHandler(enabled = currentText?.active == true && !covered) { currentText?.clear() }
     androidx.activity.compose.BackHandler(enabled = infoTarget && currentText?.active != true && !covered) { animateInfo(false) }
@@ -405,7 +418,11 @@ fun ViewerScreen(
             code == KeyEvent.KEYCODE_T -> { if (!a.isVideo) readText(a); true }
             code == KeyEvent.KEYCODE_L -> { if (a.isLive) liveTrigger++; true }
             code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL -> {
-                if (editable && spec.kind != AlbumKind.Deleted) { if (s.confirmDelete) confirmDelete = true else vm.delete(listOf(a)) }; true
+                if (editable && spec.kind != AlbumKind.Deleted) {
+                    // The question comes from the Delete button, so that's put on screen first.
+                    if (s.confirmDelete) { chrome = true; animateInfo(false); confirmDelete = true } else vm.delete(listOf(a))
+                }
+                true
             }
             else -> false
         }
@@ -441,22 +458,24 @@ fun ViewerScreen(
         if (motion?.leaving == true) vm.lastViewed = list.key to pager.currentPage
     }
     val currentId = list[pager.currentPage]?.id
-    LaunchedEffect(heroRunning, currentId) { HeroState.hidden = if (heroRunning && currentId != null) list.key + "/" + currentId else null }
+    // The thumbnail it came from stays empty while the photo is out of it (opening, closing, pulled).
+    LaunchedEffect(heroRunning || pulling, currentId) { HeroState.hidden = if ((heroRunning || pulling) && currentId != null) list.key + "/" + currentId else null }
     DisposableEffect(Unit) { onDispose { HeroState.hidden = null } }
     val showChrome = chrome && !vm.inPip && settled
     val baseBg by animateColorAsState(if (showChrome) p.background else Color.Black, label = "viewerBg")
-    val fade = 1f - (flick.offsetFraction * 1.6f).coerceIn(0f, 1f)
-    val dragging = flick.gestureState !is FlickToDismissState.GestureState.Idle
+    val dragging by remember { derivedStateOf { pulling || pulledAway || pull != androidx.compose.ui.geometry.Offset.Zero } }
 
     // The photo is the backdrop for the glass bars.
     val viewerGlass = if (LocalGlassEnabled.current) rememberGlassBackdrop() else null
     val glassOn = viewerGlass != null
-    CompositionLocalProvider(LocalGlassBackdrop provides viewerGlass) {
+    // Menus and questions grow out of their buttons as glass over the photo (iOS 26).
+    val menuHost = remember { MenuHost() }
+    CompositionLocalProvider(LocalGlassBackdrop provides viewerGlass, LocalMenuHost provides menuHost) {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .onGloballyPositioned { viewerBox = it.boundsInRoot() }
-            .drawBehind { drawRect(baseBg.copy(alpha = fade * (if (heroOn) motion!!.progress.value else 1f))) },
+            .drawBehind { drawRect(baseBg.copy(alpha = pullFade(pull.y, size.height) * (if (heroOn) motion!!.progress.value else 1f))) },
     ) {
         // iPad (and any wide, tall window): the actions sit top right, as in iPadOS; iPhone: along the bottom.
         val regular = maxWidth >= 700.dp && maxHeight >= 500.dp
@@ -468,7 +487,6 @@ fun ViewerScreen(
         // Where the controls along the bottom (thumbnails or video controls) sit.
         val controlsBottom = if (regular) navBottom + 14.dp else navBottom + 74.dp
         val stripHeight = if (regular) 50.dp else 42.dp
-        val flickedAway = flick.gestureState is FlickToDismissState.GestureState.Dismissed
         // Swipe up on the photo for its info; with the panel up, swipe down (or tap the photo) to put it away.
         Box(
             Modifier.fillMaxSize().pointerInput(Unit) {
@@ -478,6 +496,8 @@ fun ViewerScreen(
                     if (vm.inPip || covered) return@awaitEachGesture
                     var total = androidx.compose.ui.geometry.Offset.Zero
                     var claimed = false
+                    var pullMode = false
+                    var movedEarly = false
                     var settled = false
                     val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                     tracker.addPosition(down.uptimeMillis, down.position)
@@ -487,7 +507,22 @@ fun ViewerScreen(
                             if (!claimed && ev.changes.count { it.pressed } > 1) break
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                             if (!ch.pressed) {
-                                if (claimed) {
+                                if (claimed && pullMode) {
+                                    settled = true
+                                    pull += ch.position - ch.previousPosition
+                                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                                    val v = tracker.calculateVelocity()
+                                    pulling = false
+                                    val away = (pull.y > 64.dp.toPx() && v.y > -200f) || v.y > 1000f
+                                    android.util.Log.i("VIEWER", "pull let go at %.0f px, %.0f px/s: %s".format(pull.y, v.y, if (away) "close" else "stay"))
+                                    if (away) { pulledAway = true; close() }
+                                    else {
+                                        val from = pull
+                                        pullJob = scope.launch {
+                                            androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f)) { k, _ -> pull = from * k }
+                                        }
+                                    }
+                                } else if (claimed) {
                                     // The lift can carry the last bit of movement too.
                                     infoT = (infoT - (ch.position.y - ch.previousPosition.y) / panelPxNow).coerceIn(0f, 1f)
                                     settled = true
@@ -501,6 +536,12 @@ fun ViewerScreen(
                             tracker.addPosition(ch.uptimeMillis, ch.position)
                             if (!claimed) {
                                 total += d
+                                // Held still first: that's a long-press (text, Live Photo, a subject…), not a swipe.
+                                val early = ch.uptimeMillis - down.uptimeMillis <= viewConfiguration.longPressTimeoutMillis
+                                if (early && total.getDistance() > slop) movedEarly = true
+                                if (!early && !movedEarly) break
+                                // Selecting text: drags move the selection.
+                                if (list[pager.currentPage]?.let { textStates[it.id]?.active } == true) break
                                 if (kotlin.math.abs(total.y) > slop && kotlin.math.abs(total.y) > kotlin.math.abs(total.x) * 1.3f) {
                                     val up = total.y < 0
                                     if ((up && !zoomedIn) || (!up && infoT > 0.01f)) {
@@ -508,17 +549,41 @@ fun ViewerScreen(
                                         infoJob?.cancel()
                                         if (up) chrome = true
                                         android.util.Log.i("VIEWER", "info swipe " + if (up) "up" else "down")
+                                    } else if (!up && !zoomedIn && !pulledAway) {
+                                        claimed = true
+                                        pullMode = true
+                                        pullJob?.cancel()
+                                        pulling = true
+                                        pullFrom = androidx.compose.ui.graphics.TransformOrigin(
+                                            down.position.x / size.width.coerceAtLeast(1), down.position.y / size.height.coerceAtLeast(1),
+                                        )
+                                        pull = total
+                                        // The grid behind shows where this photo is, ready to take it back.
+                                        vm.lastViewed = list.key to pager.currentPage
+                                        android.util.Log.i("VIEWER", "pull down to close")
+                                        ch.consume()
+                                        continue
                                     } else break
                                 } else if (kotlin.math.abs(total.x) > slop) break
                             }
-                            if (claimed) {
+                            if (claimed && pullMode) {
+                                ch.consume()
+                                pull += d
+                            } else if (claimed) {
                                 ch.consume()
                                 infoT = (infoT - d.y / panelPxNow).coerceIn(0f, 1f)
                             }
                         }
                     } finally {
+                        if (claimed && pullMode && !settled) {
+                            pulling = false
+                            val from = pull
+                            pullJob = scope.launch {
+                                androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f)) { k, _ -> pull = from * k }
+                            }
+                        }
                         // However the gesture ended (even cut short), the panel never stays half way.
-                        if (claimed && !settled) {
+                        if (claimed && !pullMode && !settled) {
                             android.util.Log.i("VIEWER", "info swipe cut short at %.2f".format(infoT))
                             settleInfo(0f, panelPxNow)
                         }
@@ -526,9 +591,8 @@ fun ViewerScreen(
                 }
             },
         ) {
-        FlickToDismiss(
-            state = flick,
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     if (!heroOn) return@graphicsLayer
@@ -537,7 +601,7 @@ fun ViewerScreen(
                     val a = list[pager.currentPage]
                     val thumb = a?.let { ThumbBounds.get(list.key + "/" + it.id) }
                     val aspect = a?.let { heroAspect(it) } ?: 0f
-                    if (thumb == null || aspect <= 0f || zoomedIn || flickedAway || viewerBox.width <= 0f) {
+                    if (thumb == null || aspect <= 0f || zoomedIn || viewerBox.width <= 0f) {
                         alpha = pr
                         val k = 0.92f + 0.08f * pr
                         scaleX = k; scaleY = k
@@ -562,6 +626,18 @@ fun ViewerScreen(
                             androidx.compose.ui.graphics.Outline.Rectangle(window)
                     }
                     clip = true
+                }
+                .graphicsLayer {
+                    // Pulled: shrinks about your finger as it comes down (and, closing, eases back
+                    // into the move to its thumbnail).
+                    val o = pull
+                    if (o == androidx.compose.ui.geometry.Offset.Zero) return@graphicsLayer
+                    val pr = if (heroOn) motion!!.progress.value else 1f
+                    val k = 1f + (pullScale(o.y, size.height) - 1f) * pr
+                    transformOrigin = pullFrom
+                    scaleX = k; scaleY = k
+                    translationX = o.x * pr
+                    translationY = o.y * pr
                 }
                 .glassSource(viewerGlass),
         ) {
@@ -622,14 +698,26 @@ fun ViewerScreen(
                         onTap = { if (infoTarget) animateInfo(false) else chrome = !chrome },
                         onZoomIn = { chrome = false },
                         onZoomChange = { if (pager.currentPage == page) zoomedIn = it },
+                        lifted = lifted?.takeIf { it.assetId == asset.id && pager.currentPage == page },
+                        onLiftDismiss = { lifted = null },
+                        onLiftCopy = { l -> vm.copyLifted(l) },
+                        onLiftShare = { l -> vm.shareLifted(l) { context.startActivity(it) } },
+                        onLiftSave = { l -> vm.saveLifted(l) },
                         onLongPress = { point ->
-                            // Not on text. Side by side with another app: drag the photo into it;
-                            // otherwise read the text if it isn't yet (or play a Live Photo).
+                            // Not on text. Side by side with another app: drag the photo into it.
+                            // A Live Photo plays; otherwise the subject you're on lifts off the photo,
+                            // or (not on a subject) the text is read if it isn't yet.
+                            val textKnown = textRequest?.id == asset.id || vm.textLayoutOf(asset.id) != null
                             when {
                                 vm.canDragOut(context) -> vm.startDragOut(view, asset)
-                                textRequest?.id == asset.id || vm.textLayoutOf(asset.id) != null ->
-                                    if (asset.isLive && vm.liveEffect(asset.id) == LiveEffect.Live) liveTrigger++
-                                else -> readText(asset, fromLongPress = true, point = point)
+                                asset.isLive && textKnown -> if (vm.liveEffect(asset.id) == LiveEffect.Live) liveTrigger++
+                                asset.isLive -> readText(asset, fromLongPress = true, point = point)
+                                else -> vm.liftSubject(asset, point, private = isPrivate(asset)) { l ->
+                                    when {
+                                        l != null -> if (list[pager.currentPage]?.id == asset.id) lifted = l
+                                        !textKnown -> readText(asset, fromLongPress = true, point = point)
+                                    }
+                                }
                             }
                         },
                     )
@@ -640,6 +728,13 @@ fun ViewerScreen(
         }
 
         val current = list[pager.currentPage]
+        LaunchedEffect(current?.id, current?.burstId) {
+            val a = current ?: return@LaunchedEffect
+            if (a.burstId == null || isPrivate(a) || !editable) return@LaunchedEffect
+            delay(300)
+            val shots = vm.burstFrames(a)
+            burst = a.id to shots
+        }
         // Videos have their own controls where the thumbnails go (GIFs play like photos, as on iPhone).
         val videoHud = current != null && (current.isVideo || (current.isGif && framesMode))
         val barsUp = showChrome && !dragging
@@ -746,10 +841,21 @@ fun ViewerScreen(
             else -> ViewerBar(
                 leading = shareButton,
                 trailing = if (!editable) null else ({
-                    IconButton(onClick = {
-                        if (s.confirmDelete) confirmDelete = true else current?.let { vm.delete(listOf(it)) }
-                    }, enabled = enabled) {
-                        Icon(Icons.Outlined.Delete, "Delete", tint = p.label)
+                    Box {
+                        IconButton(onClick = {
+                            if (s.confirmDelete) confirmDelete = true else current?.let { vm.delete(listOf(it)) }
+                        }, enabled = enabled) {
+                            Icon(Icons.Outlined.Delete, "Delete", tint = p.label)
+                        }
+                        // iOS 26: the question appears over the button you tapped; tap anywhere else to cancel.
+                        val a = current
+                        IosConfirm(
+                            expanded = confirmDelete && a != null,
+                            onDismiss = { confirmDelete = false },
+                            message = if (a?.isVideo == true) "This video will be deleted from iCloud Photos on all your devices. It will be in Recently Deleted for 30 days."
+                            else "This photo will be deleted from iCloud Photos on all your devices. It will be in Recently Deleted for 30 days.",
+                            action = if (a?.isVideo == true) "Delete Video" else "Delete Photo",
+                        ) { a?.let { vm.delete(listOf(it)) } }
                     }
                 }),
             ) {
@@ -781,12 +887,17 @@ fun ViewerScreen(
                 if (editable && spec.kind != AlbumKind.Deleted) {
                     val hidden = spec.kind == AlbumKind.Hidden || a.isHidden
                     IosMenuItem(if (hidden) "Unhide" else "Hide", if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff) {
-                        menu = false; vm.setHidden(listOf(a), !hidden)
+                        menu = false
+                        // Hiding asks first (from the ••• button), like iPhone; unhiding just does it.
+                        if (hidden) vm.setHidden(listOf(a), false) else confirmHide = true
                     }
                 }
                 IosMenuItem("Slideshow", Icons.Outlined.Slideshow) { menu = false; vm.open(Route.Slideshow(list.key, pager.currentPage)) }
                 if (editable) IosMenuItem("Add to Album", Icons.Outlined.Collections) { menu = false; addToAlbum = a }
                 IosMenuGap()
+                // Copy Edits: for copies edited in this app (their look is kept on this device).
+                val look = if (photo) remember(a.id, a.filename) { vm.recipeOf(a) } else null
+                if (look != null) IosMenuItem("Copy Edits", Icons.Outlined.ContentCopy) { menu = false; vm.copyEdits(look) }
                 if (editable && photo && vm.copiedEdits != null) {
                     IosMenuItem("Paste Edits", Icons.Outlined.ContentPaste) { menu = false; vm.pasteEdits(listOf(a)) }
                 }
@@ -813,6 +924,14 @@ fun ViewerScreen(
                 }
                 if (photo) IosMenuItem("Use as App Icon", Icons.Outlined.Apps) { menu = false; vm.useAsAppIcon(a) }
             }
+            val toHide = current
+            IosConfirm(
+                expanded = confirmHide && toHide != null,
+                onDismiss = { confirmHide = false },
+                message = if (toHide?.isVideo == true) "This video will be hidden, but can be found in the Hidden album."
+                else "This photo will be hidden, but can be found in the Hidden album.",
+                action = if (toHide?.isVideo == true) "Hide Video" else "Hide Photo",
+            ) { toHide?.let { vm.setHidden(listOf(it), true) } }
             IosMenu(expanded = speedMenu, onDismiss = { speedMenu = false }) {
                 val h = videoHandle ?: return@IosMenu
                 val now = h.player.playbackParameters.speed
@@ -825,7 +944,7 @@ fun ViewerScreen(
         // Top bar: back and the title on the left; ••• (and on iPad the actions) on the right.
         AnimatedVisibility(
             visible = barsUp,
-            enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { -it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { -it / 2 },
+            enter = fadeIn(tween(200)), exit = fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             // A soft fade behind the title (iOS 26's scroll-edge effect) so it reads over any photo.
@@ -857,6 +976,11 @@ fun ViewerScreen(
                         }
                         moreMenu()
                     }
+                }
+                val shots = burst?.takeIf { it.first == current?.id }?.second
+                if (shots != null && shots.size >= 2) {
+                    Spacer(Modifier.height(6.dp))
+                    BurstBadge(shots.size) { burstPicking = true }
                 }
                 if (current?.isLive == true) {
                     Spacer(Modifier.height(6.dp))
@@ -900,29 +1024,21 @@ fun ViewerScreen(
         if (!regular) {
             AnimatedVisibility(
                 visible = barsUp,
-                enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { it / 2 },
+                enter = fadeIn(tween(200)), exit = fadeOut(tween(200)),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 ViewerToolbar(navBottom, bar.leading, bar.trailing, bar.middle)
             }
         }
+        val shots = burst?.takeIf { it.first == current?.id }?.second
+        if (burstPicking && shots != null && shots.size >= 2) {
+            BurstPicker(vm, shots, current?.id) { burstPicking = false }
+        }
+        MenuLayer(menuHost)
     }
     }
 
     val current = list[pager.currentPage]
-    if (confirmDelete && current != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(if (current.isVideo) "Delete video?" else "Delete photo?") },
-            text = { Text("It will be removed from iCloud Photos on all your devices and kept in Recently Deleted for 30 days.") },
-            confirmButton = {
-                TextButton(onClick = { confirmDelete = false; vm.delete(listOf(current)) }) {
-                    Text(if (current.isVideo) "Delete Video" else "Delete Photo", color = p.destructive)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        )
-    }
     addToAlbum?.let { a ->
         AddToAlbumDialog(vm, listOf(a), onDismiss = { addToAlbum = null }, onDone = { addToAlbum = null })
     }
@@ -939,6 +1055,22 @@ fun ViewerScreen(
                 LocationSheet(vm, a) { mapFor = null }
             }
         }
+    }
+    if (vm.liftAsk) {
+        val size = megabytes(vm.subjects.pack.downloadSize)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.liftAsk = false },
+            title = { Text("Lift Subjects from Photos?") },
+            text = {
+                Text(
+                    "Touch and hold the subject of a photo to lift it off the background, then copy, share or save it. " +
+                        "It's all worked out on this device — your photos never leave it. Needs a one-time $size download (the model, from Hugging Face). " +
+                        "You can change this in Settings.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.liftAsk = false; vm.setSubjectLift(true) }) { Text("Download") } },
+            dismissButton = { TextButton(onClick = { vm.liftAsk = false }) { Text("Not Now") } },
+        )
     }
     if (commentsOpen && current != null && sharedAlbum != null) {
         ModalBottomSheet(onDismissRequest = { commentsOpen = false }, containerColor = p.card) {
@@ -1095,6 +1227,11 @@ private fun PhotoPage(
     onTap: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomChange: (Boolean) -> Unit,
+    lifted: MainViewModel.Lifted?,
+    onLiftDismiss: () -> Unit,
+    onLiftCopy: (MainViewModel.Lifted) -> Unit,
+    onLiftShare: (MainViewModel.Lifted) -> Unit,
+    onLiftSave: (MainViewModel.Lifted) -> Unit,
     onLongPress: (androidx.compose.ui.geometry.Offset?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1197,6 +1334,17 @@ private fun PhotoPage(
                     } else onLongPress(n)
                 },
             )
+            if (lifted != null) {
+                SubjectLiftLayer(
+                    lifted = lifted,
+                    bounds = bounds,
+                    top = top,
+                    onDismiss = onLiftDismiss,
+                    onCopy = { onLiftCopy(lifted) },
+                    onShare = { onLiftShare(lifted) },
+                    onSave = { onLiftSave(lifted) },
+                )
+            }
             if (map != null && textState.active) {
                 LiveTextLayer(
                     map = map,
@@ -1248,7 +1396,7 @@ private fun LiveBadge(effect: LiveEffect, onPick: (LiveEffect) -> Unit) {
     val p = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     Box(Modifier.padding(start = 2.dp)) {
-        GlassSurface(Modifier.height(30.dp), cornerRadius = null, elevation = 4.dp) {
+        GlassSurface(Modifier.height(30.dp), cornerRadius = null, elevation = 4.dp, interactive = true) {
             Row(
                 Modifier.fillMaxHeight()
                     .semantics { contentDescription = "Live Photo effects" }
@@ -1302,11 +1450,11 @@ private fun ViewerToolbar(
     }
     Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = navBottom + 10.dp)) {
         if (leading != null) {
-            GlassSurface(Modifier.align(Alignment.CenterStart).size(52.dp), cornerRadius = null, elevation = 8.dp) {
+            GlassSurface(Modifier.align(Alignment.CenterStart).size(52.dp), cornerRadius = null, elevation = 8.dp, interactive = true) {
                 Box(Modifier.align(Alignment.Center)) { leading() }
             }
         }
-        GlassSurface(Modifier.align(Alignment.Center).height(52.dp), cornerRadius = null, elevation = 8.dp) {
+        GlassSurface(Modifier.align(Alignment.Center).height(52.dp), cornerRadius = null, elevation = 8.dp, interactive = true) {
             Row(
                 Modifier.fillMaxHeight().padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1314,7 +1462,7 @@ private fun ViewerToolbar(
             ) { middle() }
         }
         if (trailing != null) {
-            GlassSurface(Modifier.align(Alignment.CenterEnd).size(52.dp), cornerRadius = null, elevation = 8.dp) {
+            GlassSurface(Modifier.align(Alignment.CenterEnd).size(52.dp), cornerRadius = null, elevation = 8.dp, interactive = true) {
                 Box(Modifier.align(Alignment.Center)) { trailing() }
             }
         }
@@ -1617,8 +1765,8 @@ private fun VideoControls(
         }
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Motion.IosEase)) { it / 3 },
-            exit = fadeOut(tween(180)) + slideOutVertically(tween(260, easing = Motion.IosEase)) { it / 3 },
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Column(

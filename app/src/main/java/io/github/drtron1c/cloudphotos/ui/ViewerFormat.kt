@@ -68,3 +68,36 @@ internal fun placeStrip(
     }
     return StripPlacement(centres, vis)
 }
+
+/** How far an elastic thing follows a pull of [x] that it resists beyond [limit]: never more than [limit]. */
+internal fun rubber(x: Float, limit: Float): Float {
+    if (limit <= 0f) return 0f
+    val a = abs(x)
+    return limit * (1f - 1f / (a / limit + 1f)) * (if (x < 0f) -1f else 1f)
+}
+
+/** Liquid Glass stretched by a finger pulled [dx], [dy] px from where it pressed. */
+internal class GlassStretch(val scaleX: Float, val scaleY: Float, val dx: Float, val dy: Float)
+
+/**
+ * Longer along the pull (up to ~18%), a little thinner across it, and drifting towards the finger
+ * (up to [shift] px) — all with rubber-band resistance, so it never runs away.
+ */
+internal fun glassStretch(dx: Float, dy: Float, reach: Float, shift: Float): GlassStretch {
+    val ex = abs(rubber(dx, reach)) / reach * 0.18f
+    val ey = abs(rubber(dy, reach)) / reach * 0.18f
+    return GlassStretch(
+        scaleX = 1f + ex - ey * 0.45f,
+        scaleY = 1f + ey - ex * 0.45f,
+        dx = rubber(dx, shift),
+        dy = rubber(dy, shift),
+    )
+}
+
+/** How big the photo is while pulled [dy] px down a screen [height] px tall (closing it). */
+internal fun pullScale(dy: Float, height: Float): Float =
+    (1f - 0.7f * (dy.coerceAtLeast(0f) / height.coerceAtLeast(1f))).coerceIn(0.45f, 1f)
+
+/** How much of the viewer's background is left while the photo is pulled [dy] px down. */
+internal fun pullFade(dy: Float, height: Float): Float =
+    1f - (dy.coerceAtLeast(0f) / (height.coerceAtLeast(1f) * 0.35f)).coerceIn(0f, 1f)

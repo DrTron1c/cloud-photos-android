@@ -51,6 +51,8 @@ data class Asset(
     val deletedDate: Long = 0L,
     /** In Recently Deleted (some of iCloud's orderings still list these). */
     val isDeleted: Boolean = false,
+    /** The burst it was taken in (its other shots share this), if any. */
+    val burstId: String? = null,
 ) {
     val isLive get() = !isVideo && liveVideo != null
 
@@ -130,6 +132,7 @@ data class Asset(
         .putOpt("th", thumb?.toJson()).putOpt("me", medium?.toJson()).putOpt("ed", edited?.toJson())
         .putOpt("or", original?.toJson()).putOpt("lv", liveVideo?.toJson()).putOpt("vm", videoMedium?.toJson())
         .putOpt("cap", caption).putOpt("lat", latitude).putOpt("lon", longitude).put("ie", isEdited).put("dd", deletedDate)
+        .put("del", isDeleted).putOpt("bu", burstId)
 
     companion object {
         fun fromJson(o: JSONObject): Asset = Asset(
@@ -145,6 +148,8 @@ data class Asset(
             longitude = if (o.has("lon")) o.optDouble("lon") else null,
             isEdited = o.optBoolean("ie"),
             deletedDate = o.optLong("dd"),
+            isDeleted = o.optBoolean("del"),
+            burstId = o.optString("bu").ifEmpty { null },
         )
 
         private fun decodable(type: String): Boolean {
@@ -292,6 +297,7 @@ data class Asset(
                     isEdited = edited != null || (adjustment.isNotEmpty() && adjustment != "none"),
                     deletedDate = af.longField("dateExpunged") ?: 0L,
                     isDeleted = (af.longField("isDeleted") ?: 0L) == 1L,
+                    burstId = ((af.fieldValue("burstId") ?: mf.fieldValue("burstId")) as? String)?.ifEmpty { null },
                 )
             }
             return out

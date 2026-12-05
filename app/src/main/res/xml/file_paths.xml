@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="shared" path="shared/" />
     <cache-path name="drag" path="drag/" />
+    <cache-path name="lift" path="lift/" />
 </paths>

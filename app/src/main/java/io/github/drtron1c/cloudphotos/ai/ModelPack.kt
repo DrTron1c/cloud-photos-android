@@ -14,8 +14,12 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** One pinned model file on Hugging Face. */
-class ModelFile(val repo: String, val revision: String, val path: String, val size: Long, val sha256: String) {
+/**
+ * One pinned model file on Hugging Face. [exact] false: [size] is only about right (the exact
+ * size isn't published), so a finished download is recognised by a note left once its SHA-256
+ * matched.
+ */
+class ModelFile(val repo: String, val revision: String, val path: String, val size: Long, val sha256: String, val exact: Boolean = true) {
     val local get() = repo.substringAfter('/') + "_" + path.substringAfterLast('/')
 }
 
@@ -29,7 +33,11 @@ class ModelPack(val dir: File, val files: List<ModelFile>) {
     val state: StateFlow<ModelState> = _state.asStateFlow()
 
     fun file(m: ModelFile) = File(dir, m.local)
-    fun present() = files.all { file(it).length() == it.size }
+    private fun checked(m: ModelFile) = File(dir, m.local + ".ok")
+    private fun has(m: ModelFile): Boolean =
+        if (m.exact) file(m).length() == m.size
+        else file(m).length() > 0 && checked(m).let { it.exists() && it.readText().trim() == m.sha256 }
+    fun present() = files.all { has(it) }
     val downloadSize: Long get() = files.sumOf { it.size }
 
     suspend fun download(http: OkHttpClient): Boolean = lock.withLock {
@@ -37,12 +45,12 @@ class ModelPack(val dir: File, val files: List<ModelFile>) {
         withContext(Dispatchers.IO) {
             dir.mkdirs()
             val total = downloadSize
-            var done = files.filter { file(it).length() == it.size }.sumOf { it.size }
+            var done = files.filter { has(it) }.sumOf { it.size }
             try {
                 val client = http.newBuilder().cache(null).readTimeout(60, TimeUnit.SECONDS).build()
                 for (m in files) {
                     val target = file(m)
-                    if (target.length() == m.size) continue
+                    if (has(m)) continue
                     val part = File(dir, m.local + ".part")
                     val request = Request.Builder().url("https://huggingface.co/${m.repo}/resolve/${m.revision}/${m.path}")
                         .header("User-Agent", "CloudPhotos").build()
@@ -73,7 +81,9 @@ class ModelPack(val dir: File, val files: List<ModelFile>) {
                             error("The downloaded model didn't match (checksum).")
                         }
                     }
-                    part.renameTo(target)
+                    target.delete()
+                    check(part.renameTo(target)) { "Couldn't save the model" }
+                    if (!m.exact) checked(m).writeText(m.sha256)
                 }
                 _state.value = ModelState.Ready
                 true
@@ -86,7 +96,7 @@ class ModelPack(val dir: File, val files: List<ModelFile>) {
     }
 
     fun delete() {
-        files.forEach { file(it).delete(); File(dir, it.local + ".part").delete() }
+        files.forEach { file(it).delete(); File(dir, it.local + ".part").delete(); checked(it).delete() }
         _state.value = ModelState.Missing
     }
 }

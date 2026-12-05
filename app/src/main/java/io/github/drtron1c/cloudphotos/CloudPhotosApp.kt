@@ -86,6 +86,7 @@ class AppGraph(context: Context) {
     val updates = UpdateManager(context.applicationContext as Application, http, settings, scope)
     val smart = SmartSearch(context.applicationContext, settings)
     val vision = io.github.drtron1c.cloudphotos.ai.Vision(context.applicationContext)
+    val subjects = io.github.drtron1c.cloudphotos.ai.SubjectLift(context.applicationContext)
 
     init {
         photos.zoneName = settings.zone

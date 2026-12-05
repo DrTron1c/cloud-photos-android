@@ -1,5 +1,16 @@
 # Cloud Photos change log
 
+## Build 30 · Lift subjects, bursts, and the last iOS 26 touches
+- **Lift a subject** — touch and hold the subject of a photo and it lifts off the background, glowing; Copy, Share… or Save the cut-out. It's worked out entirely on this device (a one-time 44 MB model, BRIA's RMBG-1.4, from Hugging Face) — photos are never sent anywhere, and nothing about Hidden or Recently Deleted photos is looked at ahead of time or kept.
+- **Pull down to close** — the photo follows your finger and shrinks as it comes down, with the album showing behind; let go and it drops back into its thumbnail (or springs back if you change your mind).
+- **Liquid Glass that answers your finger** — glass buttons swell when pressed and stretch toward your finger as you drag, then spring back, like iOS 26.
+- **Menus grow out of their buttons** — ••• and the LIVE menu open as glass from the button you tapped, symbols before titles, as in iOS 26.
+- **Delete and Hide ask like iOS 26** — the question appears over the button you tapped ("This photo will be hidden, but can be found in the Hidden album."); tap anywhere else to cancel.
+- **Bursts** — a burst photo says "Burst (N Photos)" with Select…: pick the keepers, then Keep Everything or Keep Only your favourites (the rest go to Recently Deleted). Shown when iCloud lists the burst's other shots.
+- **Faces in Info** — the people in a photo show as their faces, not initials.
+- **Copy Edits in the viewer** — on copies you edited here (iCloud doesn't share an edit's settings, so it's for this app's edits).
+- **Bars fade** — tapping the photo fades the bars away and back, without sliding.
+
 ## Build 29 · Pin anything, frames on hold, Hidden stays hidden
 - **Hidden really is hidden** — hidden photos and videos never appear anywhere but Hidden: not in Recently Saved (iCloud's date-added order includes them, so they're now taken out as they arrive), not in albums, media types, offline copies or Recently Viewed.
 - **Pin anything** — touch and hold any album, shared album, media type, utility, person, Memories or Places (in Collections or the sidebar) and choose Pin; it goes into Pinned at the top. Touch and hold a pinned one to Unpin. An album's ••• menu has Pin too.

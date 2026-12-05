@@ -513,11 +513,23 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Divider()
                     ActionRow("Delete Text Read from Photos", p.destructive) { vm.deleteTextData() }
                 }
+                Divider()
+                val liftState by vm.subjects.pack.state.collectAsState()
+                ToggleRow(
+                    "Lift subjects",
+                    "Touch and hold a photo's subject to lift it off the background, then copy, share or save it. One-time ${megabytes(vm.subjects.pack.downloadSize)} download" +
+                        when (val l = liftState) {
+                            is ModelState.Downloading -> " · downloading ${megabytes(l.bytes)}"
+                            is ModelState.Failed -> " · download failed"
+                            else -> ""
+                        },
+                    liftState is ModelState.Ready || liftState is ModelState.Downloading,
+                ) { vm.setSubjectLift(it) }
             }
             Footer(
                 "Everything is analysed on this device and stored encrypted in the app — nothing about your photos, faces, text or searches is ever sent anywhere. " +
                     "Hidden and Recently Deleted photos are never analysed, and what was learned about a photo is wiped as soon as you hide or delete it. " +
-                    "The only downloads are the models themselves, once, from Hugging Face: Apple's MobileCLIP (search), OpenCV's YuNet and SFace (faces), PaddleOCR (text: Latin letters, numbers and Chinese)."
+                    "The only downloads are the models themselves, once, from Hugging Face: Apple's MobileCLIP (search), OpenCV's YuNet and SFace (faces), PaddleOCR (text: Latin letters, numbers and Chinese), BRIA's RMBG-1.4 (lifting subjects)."
             )
 
             // ---------- Updates ----------

@@ -91,6 +91,14 @@ class ScreensOnDeviceTest {
         if (r != null) sh("input tap ${r.centerX()} ${r.centerY()}") else sh("input tap $fallbackX $fallbackY")
     }
 
+    /** A touch event straight from the test (exact timing, unlike `input` commands). */
+    private fun touch(action: Int, x: Float, y: Float, downAt: Long) {
+        val e = android.view.MotionEvent.obtain(downAt, android.os.SystemClock.uptimeMillis(), action, x, y, 0)
+        e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+        instr.uiAutomation.injectInputEvent(e, true)
+        e.recycle()
+    }
+
     /** Puts the info panel away (Back) — only if it's up, so Back never closes the photo instead. */
     private fun closeInfo() {
         val open = findDesc("Hide Info") != null
@@ -107,13 +115,20 @@ class ScreensOnDeviceTest {
     private val kit = VideoTestKit(ctx, "test-screens")
 
     /** A made-up library: [assets] newest first (iCloud's rank order). */
-    private class SampleLibrary(ctx: android.content.Context, val assets: List<Asset>, val albums: List<Pair<UserAlbum, List<Asset>>>) :
+    private class SampleLibrary(
+        ctx: android.content.Context,
+        val assets: List<Asset>,
+        val albums: List<Pair<UserAlbum, List<Asset>>>,
+        /** Bursts: every shot (the library lists only each burst's cover). */
+        val bursts: List<Asset> = emptyList(),
+    ) :
         PhotosApi(OkHttpClient(), AuthState(SecureFile(File(ctx.cacheDir, "sample-session.bin"))), { false }) {
         private fun of(spec: AlbumSpec): List<Asset> = when {
             spec.key == AlbumSpec.LIBRARY.key -> assets
             spec.key == AlbumSpec.RECENTLY_SAVED.key -> assets.sortedByDescending { it.addedDate }
             spec.key == AlbumSpec.FAVORITES.key -> assets.filter { it.isFavorite }
             spec.key == AlbumSpec.VIDEOS.key -> assets.filter { it.isVideo }
+            spec.key == AlbumSpec.BURSTS.key -> bursts
             spec.kind == AlbumKind.User -> albums.firstOrNull { "album:" + it.first.recordName == spec.key }?.second ?: emptyList()
             else -> emptyList()
         }
@@ -201,6 +216,8 @@ class ScreensOnDeviceTest {
         dates.sortDescending()
         // Opened by the screenshots: the 4th oldest (Library shows oldest first). A Live Photo.
         val shown = dates.size - 4
+        // The 3rd oldest is the cover of a burst of five.
+        val burstCover = dates.size - 3
         val assets = dates.mapIndexed { i, t ->
             val tall = rnd.nextInt(3) == 0
             val pic = picture(rnd, if (tall) 900 else 1200, if (tall) 1200 else 900)
@@ -221,12 +238,26 @@ class ScreensOnDeviceTest {
                 liveVideo = if (i == shown) clipVersion else null, videoMedium = null,
                 latitude = place?.first, longitude = place?.second,
                 caption = if (i == shown) "Evening light over the hills" else null,
+                burstId = if (i == burstCover) "sample-burst" else null,
+            )
+        }
+        // The burst's other four shots: the same scene, a moment apart.
+        val cover = assets[burstCover]
+        val shots = listOf(cover) + (1..4).map { k ->
+            val pic = picture(Random(500 + k), 1200, 900)
+            val full = save(pic, File(dir, "burst$k.jpg"), 1200)
+            val thumb = save(pic, File(dir, "burst${k}t.jpg"), 360)
+            pic.recycle()
+            cover.copy(
+                id = "sample-burst-$k", assetRecordName = "sample-burst-asset-$k", date = cover.date + k * 120L,
+                filename = "IMG_${2000 + k}.JPG", thumb = thumb, medium = full, original = full,
+                width = full.width, height = full.height, isFavorite = false,
             )
         }
         val albums = listOf("Holiday", "Family", "Garden", "Friends", "Food", "Walks").mapIndexed { k, name ->
             UserAlbum("sample-album-$k", name) to assets.filterIndexed { i, _ -> (i + k) % (3 + k) == 0 }
         }
-        return SampleLibrary(ctx, assets, albums)
+        return SampleLibrary(ctx, assets, albums, shots)
     }
 
     private fun shot(name: String, waitMs: Long = 2500) {
@@ -251,6 +282,8 @@ class ScreensOnDeviceTest {
         s.newestOnTop = false
         s.livePhotoAutoplay = false
         s.autoplayVideos = true
+        // No "Lift Subjects?" question over the screenshots.
+        s.subjectLiftAsked = true
         lateinit var vm: MainViewModel
         ui { activity ->
             vm = MainViewModel(app)
@@ -327,6 +360,52 @@ class ScreensOnDeviceTest {
             shot("viewer-live-$mode", 1500)
             sh("input keyevent 4")
             Thread.sleep(800)
+            if (mode == "light") {
+                // Delete: iOS 26 asks over the button itself (tap anywhere else to cancel).
+                ui { s.confirmDelete = true }
+                tapDesc("Delete", w - (90 * d).toInt(), (60 * d).toInt())
+                shot("viewer-delete-confirm", 1500)
+                sh("input keyevent 4")
+                Thread.sleep(800)
+                // Hide (in •••): asked from the ••• button.
+                tapDesc("More", w - (36 * d).toInt(), (60 * d).toInt())
+                Thread.sleep(1200)
+                tapDesc("Hide", w - (120 * d).toInt(), (150 * d).toInt())
+                shot("viewer-hide-confirm", 1500)
+                sh("input keyevent 4")
+                Thread.sleep(800)
+                // Pull the photo down: it shrinks after your finger, the album showing behind.
+                val cx = w / 2f
+                val cy = h / 2f
+                val t0 = android.os.SystemClock.uptimeMillis()
+                touch(android.view.MotionEvent.ACTION_DOWN, cx, cy, t0)
+                for (k in 1..12) { Thread.sleep(16); touch(android.view.MotionEvent.ACTION_MOVE, cx + k * 4 * d, cy + k * 18 * d, t0) }
+                shot("viewer-pull", 600)
+                // …and back up, then let go: it stays open.
+                for (k in 11 downTo 0) { Thread.sleep(16); touch(android.view.MotionEvent.ACTION_MOVE, cx + k * 4 * d, cy + k * 18 * d, t0) }
+                Thread.sleep(400)
+                touch(android.view.MotionEvent.ACTION_UP, cx, cy, t0)
+                Thread.sleep(1500)
+                // A burst: "Burst (5 Photos)" and Select…, to pick the keepers.
+                ui { vm.back(); vm.open(Route.Viewer(key, 2)) }
+                shot("viewer-burst", 3500)
+                val select = findDesc("Select burst photos")
+                android.util.Log.i("SCREENS", "burst Select at $select")
+                if (select != null) {
+                    sh("input tap ${select.centerX()} ${select.centerY()}")
+                    Thread.sleep(1500)
+                    sh("input tap ${w / 2} ${h / 2}")
+                    shot("viewer-burst-picker", 1500)
+                    tapDesc("Done", w - (50 * d).toInt(), (60 * d).toInt())
+                    shot("viewer-burst-keep", 1500)
+                    sh("input keyevent 4")
+                    Thread.sleep(600)
+                    sh("input keyevent 4")
+                    Thread.sleep(800)
+                }
+                ui { vm.back(); vm.open(Route.Viewer(key, 3)) }
+                Thread.sleep(3000)
+            }
             // Swipe up for the info panel.
             sh("input swipe ${w / 2} ${h * 6 / 10} ${w / 2} ${h / 5} 350")
             shot("viewer-info-$mode", 3000)

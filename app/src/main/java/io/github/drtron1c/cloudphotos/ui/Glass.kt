@@ -27,6 +27,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -88,11 +94,16 @@ fun GlassHost(
     overlay: @Composable BoxScope.() -> Unit,
 ) {
     val backdrop = if (LocalGlassEnabled.current) rememberGlassBackdrop() else null
+    // Menus opened in here grow out of their buttons as glass, over everything (iOS 26).
+    val menus = remember { MenuHost() }
     Box(modifier) {
         Box(Modifier.fillMaxSize().glassSource(backdrop)) {
-            CompositionLocalProvider(LocalGlassBackdrop provides null) { content() }
+            CompositionLocalProvider(LocalGlassBackdrop provides null, LocalMenuHost provides menus) { content() }
         }
-        CompositionLocalProvider(LocalGlassBackdrop provides backdrop) { overlay() }
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop, LocalMenuHost provides menus) {
+            overlay()
+            MenuLayer(menus)
+        }
     }
 }
 
@@ -115,6 +126,10 @@ fun GlassSurface(
     elevation: Dp = 0.dp,
     flat: Color = LocalPalette.current.bar,
     blur: Dp = 18.dp,
+    /** A button (or buttons): swells when pressed and stretches after your finger, like iOS 26. */
+    interactive: Boolean = false,
+    /** How frosted (0…1); null = the usual. Menus use more so their text reads over anything. */
+    frost: Float? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val p = LocalPalette.current
@@ -126,8 +141,9 @@ fun GlassSurface(
     val backdrop = LocalGlassBackdrop.current
     val smoky = dark ?: p.isDark
 
+    val press = if (interactive) Modifier.glassPress() else Modifier
     if (!enabled) {
-        Box(modifier.then(if (elevation > 0.dp) Modifier.shadow(elevation, shape) else Modifier).clip(shape).background(flat), content = content)
+        Box(modifier.then(press).then(if (elevation > 0.dp) Modifier.shadow(elevation, shape) else Modifier).clip(shape).background(flat), content = content)
         return
     }
 
@@ -137,8 +153,8 @@ fun GlassSurface(
         if (size.width > 0 && size.height > 0 && glassSupported()) glassEffect(size, blurPx, radiusPx) else null
     }
     // Enough frosting that text on top stays readable over busy, colourful photos.
-    val tint = if (smoky) Color(0xFF121214).copy(alpha = if (backdrop != null) 0.44f else 0.74f)
-    else Color.White.copy(alpha = if (backdrop != null) 0.46f else 0.84f)
+    val tint = if (smoky) Color(0xFF121214).copy(alpha = frost ?: if (backdrop != null) 0.44f else 0.74f)
+    else Color.White.copy(alpha = frost ?: if (backdrop != null) 0.46f else 0.84f)
     val rim = Brush.linearGradient(
         0f to Color.White.copy(alpha = if (smoky) 0.42f else 0.85f),
         0.45f to Color.White.copy(alpha = 0.06f),
@@ -146,6 +162,7 @@ fun GlassSurface(
     )
     Box(
         modifier
+            .then(press)
             .then(
                 if (elevation > 0.dp) {
                     Modifier.shadow(elevation, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.3f))
@@ -252,4 +269,51 @@ fun GlassBar(navBottom: Dp, content: @Composable () -> Unit) {
             Spacer(Modifier.height(navBottom))
         }
     }
+}
+
+/**
+ * iOS 26's touch on Liquid Glass: pressed, the glass swells a little; drag your finger while holding
+ * and it stretches after it, like something elastic (the further you go, the more it resists),
+ * then springs back when you let go. It only watches the finger — taps still go to what's inside.
+ */
+fun Modifier.glassPress(): Modifier = composed {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = LocalDensity.current
+    val press = remember { androidx.compose.animation.core.Animatable(0f) }
+    val pullX = remember { androidx.compose.animation.core.Animatable(0f) }
+    val pullY = remember { androidx.compose.animation.core.Animatable(0f) }
+    val reach = with(density) { 46.dp.toPx() }
+    val shift = with(density) { 9.dp.toPx() }
+    this
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                scope.launch { press.animateTo(1f, androidx.compose.animation.core.spring(0.62f, 700f)) }
+                try {
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Final)
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        // A scroll took the touch: let go, like iOS.
+                        if (c.isConsumed && c.position != c.previousPosition) break
+                        val d = c.position - down.position
+                        scope.launch { pullX.snapTo(d.x) }
+                        scope.launch { pullY.snapTo(d.y) }
+                    }
+                } finally {
+                    scope.launch { press.animateTo(0f, androidx.compose.animation.core.spring(0.5f, 420f)) }
+                    scope.launch { pullX.animateTo(0f, androidx.compose.animation.core.spring(0.42f, 320f)) }
+                    scope.launch { pullY.animateTo(0f, androidx.compose.animation.core.spring(0.42f, 320f)) }
+                }
+            }
+        }
+        .graphicsLayer {
+            val p = press.value
+            val st = glassStretch(pullX.value, pullY.value, reach, shift)
+            val swell = 1f + 0.07f * p
+            scaleX = swell * st.scaleX
+            scaleY = swell * st.scaleY
+            translationX = st.dx
+            translationY = st.dy
+        }
 }

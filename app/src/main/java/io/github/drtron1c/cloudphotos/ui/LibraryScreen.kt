@@ -276,7 +276,7 @@ private fun ViewSwitcher(selected: String, onSelect: (String) -> Unit, modifier:
     val glass = LocalGlassEnabled.current
     val p = LocalPalette.current
     if (glass) {
-        GlassSurface(modifier, cornerRadius = null, elevation = 8.dp) {
+        GlassSurface(modifier, cornerRadius = null, elevation = 8.dp, interactive = true) {
             Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for ((key, title) in VIEWS) {
                     val on = key == selected

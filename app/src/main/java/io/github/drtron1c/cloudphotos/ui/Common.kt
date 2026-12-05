@@ -101,7 +101,7 @@ fun Pill(
     val fg = if (onDark) Color.White else p.accent
     if (LocalGlassEnabled.current) {
         // Liquid Glass capsule.
-        GlassSurface(modifier.pressScale(0.92f), cornerRadius = null, dark = if (onDark) true else null) {
+        GlassSurface(modifier, cornerRadius = null, dark = if (onDark) true else null, interactive = true) {
             Row(
                 Modifier
                     .clickable(interactionSource = null, indication = null, onClick = onClick)

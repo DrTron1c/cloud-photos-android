@@ -90,4 +90,33 @@ class ViewerFormatTest {
         val start = placeStrip(-3f, 0, 10, 100, slim, gap, margin, mid, ::full)
         assertEquals(mid, start.centres[0], 0.01f)
     }
+
+    @Test
+    fun glassStretchesTowardTheFingerAndGivesLessTheFurtherItGoes() {
+        // Not moved: just itself.
+        val still = glassStretch(0f, 0f, 46f, 9f)
+        assertEquals(1f, still.scaleX, 1e-4f)
+        assertEquals(1f, still.scaleY, 1e-4f)
+        assertEquals(0f, still.dx, 1e-4f)
+        // Dragged sideways: longer that way, a little narrower the other, and moved toward the finger.
+        val side = glassStretch(40f, 0f, 46f, 9f)
+        assertTrue(side.scaleX > 1.05f && side.scaleY < 1f && side.dx > 0f && side.dy == 0f)
+        // Rubber band: never more than its limit, however far you go.
+        val far = glassStretch(-5000f, 0f, 46f, 9f)
+        assertTrue(far.scaleX < 1.181f && far.dx > -9f && far.dx < -8f)
+        assertTrue(abs(rubber(30f, 10f)) < 10f)
+        assertEquals(-rubber(30f, 10f), rubber(-30f, 10f), 1e-5f)
+        assertEquals(0f, rubber(5f, 0f), 0f)
+    }
+
+    @Test
+    fun pulledDownThePhotoShrinksAndTheBackgroundFades() {
+        assertEquals(1f, pullScale(0f, 1000f), 1e-5f)
+        assertEquals(1f, pullScale(-200f, 1000f), 1e-5f)
+        assertEquals(0.86f, pullScale(200f, 1000f), 1e-4f)
+        assertEquals(0.45f, pullScale(5000f, 1000f), 1e-5f)
+        assertEquals(1f, pullFade(0f, 1000f), 1e-5f)
+        assertEquals(0.5f, pullFade(175f, 1000f), 1e-4f)
+        assertEquals(0f, pullFade(900f, 1000f), 1e-5f)
+    }
 }
