@@ -451,6 +451,7 @@ internal fun VideoBar(
     var framesStarted by remember { mutableStateOf(false) }
     var framesScrubbing by remember { mutableStateOf(false) }
     val view = androidx.compose.ui.platform.LocalView.current
+    val holdScope = rememberCoroutineScope()
     fun framesBegin() {
         if (framesScrubbing) return
         framesScrubbing = true
@@ -548,9 +549,17 @@ internal fun VideoBar(
                                     var clock = down.uptimeMillis
                                     var ended = false
                                     fun holdForFrames() {
+                                        if (mode != 0) return
                                         mode = 2
                                         framesShown = true
+                                        android.util.Log.i("VIEWER", "progress bar held: frames")
                                         if (haptics) view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                    }
+                                    // Half a second without moving off the spot: the frames open out (timed on its
+                                    // own, so it happens even when no touch events come in while you hold).
+                                    val holdTimer = if (strip == null) null else holdScope.launch {
+                                        delay(HOLD_FOR_FRAMES_MS)
+                                        holdForFrames()
                                     }
                                     try {
                                         while (true) {
@@ -576,7 +585,12 @@ internal fun VideoBar(
                                             lastX = c.position.x
                                             if (mode == 0) {
                                                 travelled += kotlin.math.abs(dx)
-                                                if (travelled > slop) { mode = 1; begin() }
+                                                if (travelled > slop) {
+                                                    mode = 1
+                                                    holdTimer?.cancel()
+                                                    android.util.Log.i("VIEWER", "progress bar dragged")
+                                                    begin()
+                                                }
                                                 else if (strip != null && clock - down.uptimeMillis >= HOLD_FOR_FRAMES_MS) holdForFrames()
                                             }
                                             when (mode) {
@@ -585,6 +599,7 @@ internal fun VideoBar(
                                             }
                                         }
                                     } finally {
+                                        holdTimer?.cancel()
                                         touching = false
                                         if (!ended) when (mode) {
                                             1 -> end()

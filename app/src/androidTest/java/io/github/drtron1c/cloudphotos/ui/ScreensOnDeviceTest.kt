@@ -352,6 +352,10 @@ class ScreensOnDeviceTest {
             val bar = findDesc("Video progress")
             android.util.Log.i("SCREENS", "progress bar at $bar")
             if (bar != null) {
+                // Held in place for a second and a half, then let go: the frames stay up a moment.
+                sh("input swipe ${bar.centerX()} ${bar.centerY()} ${bar.centerX()} ${bar.centerY()} 1500")
+                shot("viewer-frames-held-$mode", 300)
+                Thread.sleep(3500)
                 sh("input motionevent DOWN ${bar.centerX()} ${bar.centerY()}")
                 Thread.sleep(1400)
                 sh("input motionevent MOVE ${bar.centerX() - (40 * d).toInt()} ${bar.centerY()}")
