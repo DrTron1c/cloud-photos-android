@@ -40,7 +40,9 @@ class HiddenStaysHiddenOnDeviceTest {
     /** Ranked newest first, as iCloud answers, hidden and deleted ones mixed in. */
     private class Api(ctx: android.content.Context, val all: List<Asset>) :
         PhotosApi(OkHttpClient(), AuthState(SecureFile(File(ctx.cacheDir, "hidden-test-session.bin"))), { false }) {
-        override suspend fun count(spec: AlbumSpec) = all.size
+        // Recently Saved is counted like the library (without hidden or deleted), the others in full.
+        override suspend fun count(spec: AlbumSpec) =
+            if (spec.key == AlbumSpec.RECENTLY_SAVED.key) all.count { !it.isHidden && !it.isDeleted } else all.size
         override suspend fun page(spec: AlbumSpec, start: Int, want: Int, keys: JSONArray): List<Asset> =
             if (start >= all.size) emptyList() else all.subList(start, minOf(all.size, start + want))
     }

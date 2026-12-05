@@ -32,6 +32,11 @@ class AssetList(
     /** Drop hidden and deleted items (everywhere but Hidden and Recently Deleted). */
     private val keepPrivateOut: Boolean = spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted,
 ) : MediaList {
+    /**
+     * Recently Saved is counted without hidden and deleted items but listed with them, so each one
+     * found makes room for one more at the end — the whole library still shows.
+     */
+    private val countLeavesPrivateOut = spec.key == AlbumSpec.RECENTLY_SAVED.key
     /** How many iCloud says there are (ranks 0 until total), hidden ones included. */
     private var total by mutableIntStateOf(-1)
     /** Ranks found to be hidden or deleted, in order: never shown, never counted. */
@@ -172,7 +177,10 @@ class AssetList(
                         }
                         loadedAt[start + i] = t
                     }
-                    found?.let { hiddenRanks = (hiddenRanks.toList() + it).sorted().toIntArray() }
+                    found?.let {
+                        hiddenRanks = (hiddenRanks.toList() + it).sorted().toIntArray()
+                        if (countLeavesPrivateOut) total += it.size
+                    }
                     if (page.isEmpty() && start < total) {
                         // The count was optimistic (items removed elsewhere); trim it.
                         total = start
