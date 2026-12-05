@@ -356,7 +356,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         "Upload Right Away",
                         "Today only: send new photos and videos to iCloud as soon as they're taken, instead of every 15 minutes or so (uses more battery)",
                         vm.uploadRightAway,
-                    ) { vm.setUploadRightAway(it) }
+                    ) { vm.changeUploadRightAway(it) }
                     val status = remember(tick) { vm.autoUploadStatus() }
                     if (status.isNotBlank()) {
                         Divider()

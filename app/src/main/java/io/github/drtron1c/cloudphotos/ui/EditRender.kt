@@ -27,8 +27,30 @@ enum class MarkTool(val title: String, val width: Float) {
     Pen("Pen", 0.006f), Marker("Marker", 0.022f), Pencil("Pencil", 0.003f)
 }
 
-/** One markup line: [points] are x, y pairs as fractions of the edited photo; [width] a fraction of its shorter side. */
-class MarkStroke(val tool: MarkTool, val color: Int, val width: Float, val points: FloatArray)
+/** What a markup item is: a drawn line, or one of the shapes, text, a signature or a magnifier from "+". */
+enum class MarkShape { Free, Line, Arrow, Rect, Oval, Bubble, Text, Signature, Magnifier }
+
+/**
+ * One markup item. [points] are x, y pairs as fractions of the edited photo: the drawn line, or for
+ * the others the two corners of their box (a line's / arrow's two ends); [width] is a fraction of
+ * the photo's shorter side; [opacity] 0–1. A signature's own lines are in [extra] (fractions of its
+ * box, NaN, NaN between lines); [text] is a text box's words.
+ */
+class MarkStroke(
+    val tool: MarkTool,
+    val color: Int,
+    val width: Float,
+    val points: FloatArray,
+    val shape: MarkShape = MarkShape.Free,
+    val text: String = "",
+    val opacity: Float = 1f,
+    val extra: FloatArray = FloatArray(0),
+) {
+    fun moved(dx: Float, dy: Float) = MarkStroke(tool, color, width, FloatArray(points.size) { if (it % 2 == 0) points[it] + dx else points[it] + dy }, shape, text, opacity, extra)
+    fun withBox(x0: Float, y0: Float, x1: Float, y1: Float) = MarkStroke(tool, color, width, floatArrayOf(x0, y0, x1, y1), shape, text, opacity, extra)
+    fun with(color: Int = this.color, opacity: Float = this.opacity, text: String = this.text, width: Float = this.width) =
+        MarkStroke(tool, color, width, points, shape, text, opacity, extra)
+}
 
 /** The colour side of the editor: filters and Adjust values as one 4×5 colour matrix. */
 object EditMath {
@@ -276,7 +298,19 @@ object EditRender {
         canvas.drawRect(0f, 0f, w, h, paint)
     }
 
-    fun markup(canvas: Canvas, w: Float, h: Float, strokes: List<MarkStroke>) {
+    /**
+     * Draws the markup over a [w]×[h] picture. A magnifier shows [photo] (the picture underneath,
+     * drawn with [photoFilter]) enlarged twice.
+     */
+    fun markup(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        strokes: List<MarkStroke>,
+        photo: Bitmap? = null,
+        photoSrc: android.graphics.Rect? = null,
+        photoFilter: android.graphics.ColorFilter? = null,
+    ) {
         val side = min(w, h)
         for (s in strokes) {
             if (s.points.size < 2) continue
@@ -285,14 +319,85 @@ object EditRender {
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
                 color = s.color
-                alpha = when (s.tool) {
-                    MarkTool.Marker -> (android.graphics.Color.alpha(s.color) * 0.45f).roundToInt()
-                    MarkTool.Pencil -> (android.graphics.Color.alpha(s.color) * 0.85f).roundToInt()
-                    MarkTool.Pen -> android.graphics.Color.alpha(s.color)
-                }
+                alpha = (when (s.tool) {
+                    MarkTool.Marker -> android.graphics.Color.alpha(s.color) * 0.45f
+                    MarkTool.Pencil -> android.graphics.Color.alpha(s.color) * 0.85f
+                    MarkTool.Pen -> android.graphics.Color.alpha(s.color).toFloat()
+                } * s.opacity.coerceIn(0f, 1f)).roundToInt()
                 strokeWidth = (s.width * side).coerceAtLeast(1f)
             }
-            canvas.drawPath(path(s.points, w, h), paint)
+            if (s.shape == MarkShape.Free) { canvas.drawPath(path(s.points, w, h), paint); continue }
+            if (s.points.size < 4) continue
+            val x0 = s.points[0] * w; val y0 = s.points[1] * h
+            val x1 = s.points[2] * w; val y1 = s.points[3] * h
+            val box = android.graphics.RectF(minOf(x0, x1), minOf(y0, y1), maxOf(x0, x1), maxOf(y0, y1))
+            when (s.shape) {
+                MarkShape.Line -> canvas.drawLine(x0, y0, x1, y1, paint)
+                MarkShape.Arrow -> {
+                    canvas.drawLine(x0, y0, x1, y1, paint)
+                    val a = kotlin.math.atan2((y1 - y0).toDouble(), (x1 - x0).toDouble())
+                    val head = (paint.strokeWidth * 4.5f).coerceAtLeast(side * 0.025f)
+                    for (k in listOf(-0.5, 0.5)) {
+                        canvas.drawLine(x1, y1, x1 - head * kotlin.math.cos(a + k).toFloat(), y1 - head * kotlin.math.sin(a + k).toFloat(), paint)
+                    }
+                }
+                MarkShape.Rect -> canvas.drawRect(box, paint)
+                MarkShape.Oval -> canvas.drawOval(box, paint)
+                MarkShape.Bubble -> {
+                    val r = minOf(box.width(), box.height()) * 0.28f
+                    val body = android.graphics.RectF(box.left, box.top, box.right, box.top + box.height() * 0.8f)
+                    val bubble = Path().apply {
+                        addRoundRect(body, r, r, Path.Direction.CW)
+                        moveTo(body.left + body.width() * 0.22f, body.bottom - paint.strokeWidth / 2)
+                        lineTo(body.left + body.width() * 0.14f, box.bottom)
+                        lineTo(body.left + body.width() * 0.38f, body.bottom - paint.strokeWidth / 2)
+                    }
+                    canvas.drawPath(bubble, paint)
+                }
+                MarkShape.Text -> {
+                    val tp = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = s.color
+                        alpha = (android.graphics.Color.alpha(s.color) * s.opacity.coerceIn(0f, 1f)).roundToInt()
+                        textSize = (box.height() * 0.72f).coerceAtLeast(6f)
+                        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                    }
+                    canvas.save()
+                    canvas.clipRect(box.left - tp.textSize, box.top - tp.textSize, box.right + tp.textSize * 4, box.bottom + tp.textSize)
+                    canvas.drawText(s.text, box.left, box.top + box.height() * 0.78f, tp)
+                    canvas.restore()
+                }
+                MarkShape.Signature -> {
+                    val sig = Path()
+                    var i = 0
+                    var pen = false
+                    while (i + 1 < s.extra.size) {
+                        val fx = s.extra[i]; val fy = s.extra[i + 1]
+                        if (fx.isNaN()) pen = false
+                        else {
+                            val px = box.left + fx * box.width(); val py = box.top + fy * box.height()
+                            if (pen) sig.lineTo(px, py) else { sig.moveTo(px, py); pen = true }
+                        }
+                        i += 2
+                    }
+                    canvas.drawPath(sig, paint)
+                }
+                MarkShape.Magnifier -> {
+                    val cx = box.centerX(); val cy = box.centerY()
+                    val rad = minOf(box.width(), box.height()) / 2f
+                    if (photo != null) {
+                        canvas.save()
+                        canvas.clipPath(Path().apply { addCircle(cx, cy, rad, Path.Direction.CW) })
+                        canvas.scale(2f, 2f, cx, cy)
+                        canvas.drawBitmap(
+                            photo, photoSrc, android.graphics.RectF(0f, 0f, w, h),
+                            Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = photoFilter },
+                        )
+                        canvas.restore()
+                    }
+                    canvas.drawCircle(cx, cy, rad, paint)
+                }
+                MarkShape.Free -> Unit
+            }
         }
     }
 
@@ -352,7 +457,10 @@ object EditRender {
         )
         if (toned !== bitmap) toned.recycle()
         vignette(canvas, out.width.toFloat(), out.height.toFloat(), recipe[Adjust.Vignette])
-        markup(canvas, out.width.toFloat(), out.height.toFloat(), strokes)
+        // Magnifiers enlarge the finished picture (before the markup goes on).
+        val under = if (strokes.any { it.shape == MarkShape.Magnifier }) out.copy(Bitmap.Config.ARGB_8888, false) else null
+        markup(canvas, out.width.toFloat(), out.height.toFloat(), strokes, under, null, null)
+        under?.recycle()
         val dir = File(cacheDir, "edit").apply { mkdirs() }
         val file = File(dir, "edit_${System.nanoTime()}.jpg")
         file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }

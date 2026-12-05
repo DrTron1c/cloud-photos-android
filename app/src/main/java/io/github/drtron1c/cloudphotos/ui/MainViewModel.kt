@@ -2886,7 +2886,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var uploadRightAway by mutableStateOf(prefs.getLong(Keys.UPLOAD_NOW_UNTIL, 0L) > System.currentTimeMillis())
         private set
 
-    fun setUploadRightAway(on: Boolean) {
+    fun changeUploadRightAway(on: Boolean) {
         val app = getApplication<Application>()
         if (on) {
             val midnight = java.time.LocalDate.now(zoneId).plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
