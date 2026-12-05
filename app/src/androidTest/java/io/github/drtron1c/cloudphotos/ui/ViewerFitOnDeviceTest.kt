@@ -287,7 +287,10 @@ class ViewerFitOnDeviceTest {
         val (counts, last) = watch(a, 1000, 620)
         kit.save(last, "viewer-still-gone.png")
         Log.i(kit.tag, "VIEWER still magenta per capture $counts")
-        assertTrue("still never left (${counts.takeLast(5)})", counts.takeLast(5).all { it == 0 })
+        // The still shows while the video starts (the first capture or so), then never again. A slow
+        // emulator manages fewer captures in the time, so look at all but the first.
+        val after = counts.drop(1).takeLast(5)
+        assertTrue("still never left ($counts)", after.isNotEmpty() && after.all { it == 0 })
     }
 
     @Test
