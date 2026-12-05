@@ -33,14 +33,11 @@ object TextPins {
 }
 
 object SubjectPins {
-    /**
-     * BRIA's RMBG-1.4 background remover, 8-bit ONNX (BRIA's RMBG licence: free for non-commercial
-     * use). Exact byte size isn't published, so the download is checked by its SHA-256 alone.
-     */
+    /** BRIA's RMBG-1.4 background remover, 8-bit ONNX (BRIA's RMBG licence: free for non-commercial use). */
     const val REPO = "briaai/RMBG-1.4"
     const val REV = "36193ca99011a46a75e1862696b5a5a30ca25527"
     const val FILE = "onnx/model_quantized.onnx"
-    const val SIZE = 44_400_000L
-    const val EXACT = false
+    const val SIZE = 44_403_226L
+    const val EXACT = true
     const val SHA = "a6648479275dfd0ede0f3a8abc20aa5c437b394681b05e5af6d268250aaf40f3"
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -149,14 +150,18 @@ internal fun BurstPicker(vm: MainViewModel, frames: List<Asset>, startId: String
             ) { i ->
                 val a = frames[i]
                 Box(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    BurstImage(vm, a, big = true, modifier = Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { toggle(a.id) })
-                    PickCircle(a.id in picked, 28.dp, Modifier.align(Alignment.BottomEnd).padding(14.dp))
+                    // The photo's own shape, so the tick sits on its corner (as on iPhone).
+                    val ratio = if (a.width > 0 && a.height > 0) a.width.toFloat() / a.height else 4f / 3f
+                    Box(Modifier.aspectRatio(ratio).clickable(interactionSource = null, indication = null) { toggle(a.id) }) {
+                        BurstImage(vm, a, big = true, modifier = Modifier.fillMaxSize(), crop = true)
+                        PickCircle(a.id in picked, 28.dp, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+                    }
                 }
             }
             LazyRow(
                 state = strip,
                 contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = bottom + 14.dp).height(64.dp)
                     .semantics { contentDescription = "Burst photos" },
             ) {

@@ -17,8 +17,7 @@ class SubjectModelTest {
     @Test
     fun liftsThePersonFromTheBackground() {
         val file = TestFiles.hf(SubjectPins.REPO, SubjectPins.REV, SubjectPins.FILE, SubjectPins.SHA)
-        // Not pinned to the byte (not published) — but it has to be about the size we tell people.
-        assertTrue("size ${file.length()}", kotlin.math.abs(file.length() - SubjectPins.SIZE) < 1_000_000)
+        assertEquals(SubjectPins.SIZE, file.length())
         SubjectModel(file).use { m ->
             println(m.describe())
             val (px, w, h) = TestFiles.pixels(TestFiles.fetch(messi, "messi.jpg"))

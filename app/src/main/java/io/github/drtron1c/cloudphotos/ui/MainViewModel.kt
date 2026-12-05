@@ -2328,6 +2328,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             done(null); return
         }
         viewModelScope.launch {
+            // Usually it's found ahead of time; if it's still being worked out, say so after a moment.
+            val note = "Finding the subject…"
+            val slow = launch { delay(450); if (busy == null) busy = note }
             val lifted = runCatching {
                 val bmp = loadForLift(asset) ?: return@runCatching null
                 val mask = graph.subjects.find(asset.id, bmp, remember = !private) ?: return@runCatching null
@@ -2336,6 +2339,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Lifted(asset.id, asset.filename, cut.first, cut.second)
             }.onFailure { if (it is CancellationException) throw it; android.util.Log.w("LIFT", "couldn't lift: ${it.javaClass.simpleName}") }
                 .getOrNull()
+            slow.cancel()
+            if (busy == note) busy = null
             done(lifted)
         }
     }

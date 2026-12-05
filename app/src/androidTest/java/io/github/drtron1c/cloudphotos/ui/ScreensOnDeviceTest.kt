@@ -224,7 +224,7 @@ class ScreensOnDeviceTest {
             val thumb = save(pic, File(dir, "t$i.jpg"), 360)
             val full = save(pic, File(dir, "f$i.jpg"), 1200)
             pic.recycle()
-            val video = i % 13 == 5
+            val video = i % 13 == 5 && i != burstCover
             if (!video) addCameraDetails(File(dir, "f$i.jpg"))
             val place = if (i == shown || i % 5 == 0) places[i % places.size] else null
             Asset(
