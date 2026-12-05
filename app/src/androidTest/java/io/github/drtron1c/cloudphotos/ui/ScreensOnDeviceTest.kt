@@ -77,7 +77,7 @@ class ScreensOnDeviceTest {
         stack.add(root)
         while (stack.isNotEmpty()) {
             val n = stack.removeLast()
-            if (n.contentDescription?.toString() == desc && n.isVisibleToUser) {
+            if ((n.contentDescription?.toString() == desc || n.text?.toString() == desc) && n.isVisibleToUser) {
                 return android.graphics.Rect().also { n.getBoundsInScreen(it) }
             }
             for (i in 0 until n.childCount) n.getChild(i)?.let { stack.add(it) }
@@ -289,6 +289,19 @@ class ScreensOnDeviceTest {
             shot("library-years-$mode")
             ui { s.libraryView = "all"; vm.goHome(Tab.Albums) }
             shot("collections-$mode", 4000)
+            if (mode == "light") {
+                // Touch and hold an album: Pin. It then shows in Pinned at the top.
+                val tile = findDesc("Holiday")
+                android.util.Log.i("SCREENS", "Holiday tile at $tile")
+                if (tile != null) {
+                    sh("input swipe ${tile.centerX()} ${tile.centerY()} ${tile.centerX()} ${tile.centerY()} 900")
+                    shot("collections-pin-menu", 1200)
+                    val pin = findDesc("Pin")
+                    android.util.Log.i("SCREENS", "Pin item at $pin")
+                    if (pin != null) sh("input tap ${pin.centerX()} ${pin.centerY()}") else sh("input keyevent 4")
+                    shot("collections-pinned", 1500)
+                }
+            }
             swipeUp()
             shot("collections-lower-$mode", 1500)
             ui { vm.goHome(Tab.Search) }
@@ -335,6 +348,18 @@ class ScreensOnDeviceTest {
             val videoAt = lib.count - 1 - 5
             ui { vm.open(Route.Viewer(key, videoAt)) }
             shot("viewer-video-$mode", 4000)
+            // Hold the progress bar for half a second: it opens out into frames.
+            val bar = findDesc("Video progress")
+            android.util.Log.i("SCREENS", "progress bar at $bar")
+            if (bar != null) {
+                sh("input motionevent DOWN ${bar.centerX()} ${bar.centerY()}")
+                Thread.sleep(1400)
+                sh("input motionevent MOVE ${bar.centerX() - (40 * d).toInt()} ${bar.centerY()}")
+                shot("viewer-frames-$mode", 900)
+                sh("input motionevent UP ${bar.centerX() - (40 * d).toInt()} ${bar.centerY()}")
+                Thread.sleep(4500)
+                shot("viewer-frames-after-$mode", 100)
+            }
             ui { vm.back() }
             Thread.sleep(800)
             // iPhone layout (a phone-sized window): toolbar along the bottom, thumbnails above it.

@@ -21,3 +21,5 @@
 -keepclassmembers class io.github.drtron1c.cloudphotos.AppGraph { *** setPhotos*(...); *** getPhotos*(...); }
 # The screenshot test writes camera details into its made-up photos.
 -keep class androidx.exifinterface.** { *; }
+# The hidden-items test builds album lists directly.
+-keep class io.github.drtron1c.cloudphotos.photos.** { *; }

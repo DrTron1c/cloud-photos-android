@@ -321,7 +321,8 @@ fun ViewerScreen(
     LaunchedEffect(pager.settledPage, list[pager.settledPage]?.id, stripScrubbing) {
         if (stripScrubbing) return@LaunchedEffect
         val a = list[pager.settledPage] ?: return@LaunchedEffect
-        if (spec.editable) vm.noteViewed(a)
+        // Hidden and Recently Deleted items are never remembered as viewed.
+        if (spec.editable && !isPrivate(a)) vm.noteViewed(a)
         if (inSplit) vm.viewingId = a.id
         if (a.isLive && s.livePhotoAutoplay && vm.liveEffect(a.id) == LiveEffect.Live) liveTrigger++
     }
@@ -890,6 +891,7 @@ fun ViewerScreen(
                     startMuted = s.startMuted,
                     hasSound = true,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = controlsBottom),
+                    haptics = s.haptics,
                 )
             }
         }

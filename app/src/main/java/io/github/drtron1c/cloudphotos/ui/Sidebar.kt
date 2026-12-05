@@ -108,20 +108,20 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
                 // As on iPad: Pinned, Albums, Shared Albums, Media Types and Utilities, each of which
                 // folds away with the arrow beside its heading.
                 val pins = pinOptions(vm, activity).associateBy { it.key }.let { byKey -> pinnedKeys(vm).mapNotNull { byKey[it] } }
-                fun albumItem(spec: AlbumSpec) = SideEntry(spec.key, iconFor(spec), spec.title, openKey != null && vm.listByKey(openKey)?.spec?.key == spec.key) {
+                fun albumItem(spec: AlbumSpec) = SideEntry(spec.key, iconFor(spec), spec.title, openKey != null && vm.listByKey(openKey)?.spec?.key == spec.key, pinKeyFor(spec)) {
                     vm.stack.clear(); openAlbum(vm, activity, spec)
                 }
                 val groups = listOf(
-                    "Pinned" to pins.map { pin -> SideEntry("pin:" + pin.key, iconFor(AlbumSpec.virtual(pin.key, pin.title, pin.icon)), pin.title, false) { vm.stack.clear(); pin.open() } },
+                    "Pinned" to pins.map { pin -> SideEntry("pin:" + pin.key, iconFor(AlbumSpec.virtual(pin.key, pin.title, pin.icon)), pin.title, false, pin.key) { vm.stack.clear(); pin.open() } },
                     "Albums" to (listOf(AlbumSpec.LIBRARY.copy(title = "Recents"), AlbumSpec.FAVORITES) + albums).map { albumItem(it) },
                     "Shared Albums" to shared.map { albumItem(it) },
                     "Media Types" to AlbumSpec.MEDIA_TYPES.map { albumItem(it) },
                     "Utilities" to listOf(
-                        SideEntry("memories", Icons.Outlined.AutoAwesome, "Memories", vm.stack.firstOrNull() == Route.Memories) { vm.goTo(Route.Memories) },
-                        SideEntry("people", Icons.Outlined.Face, "People & Pets", vm.stack.firstOrNull() == Route.People) { vm.goTo(Route.People) },
-                        SideEntry("places", Icons.Outlined.Map, "Places", vm.stack.firstOrNull() == Route.Places) { vm.goTo(Route.Places) },
+                        SideEntry("memories", Icons.Outlined.AutoAwesome, "Memories", vm.stack.firstOrNull() == Route.Memories, "memories") { vm.goTo(Route.Memories) },
+                        SideEntry("people", Icons.Outlined.Face, "People & Pets", vm.stack.firstOrNull() == Route.People, "people") { vm.goTo(Route.People) },
+                        SideEntry("places", Icons.Outlined.Map, "Places", vm.stack.firstOrNull() == Route.Places, "places") { vm.goTo(Route.Places) },
                         albumItem(AlbumSpec.RECENTLY_SAVED),
-                        SideEntry("similar", Icons.Outlined.PhotoFilter, "Similar Photos", vm.stack.firstOrNull() == Route.Similar) { vm.goTo(Route.Similar) },
+                        SideEntry("similar", Icons.Outlined.PhotoFilter, "Similar Photos", vm.stack.firstOrNull() == Route.Similar, "similar") { vm.goTo(Route.Similar) },
                         albumItem(AlbumSpec.HIDDEN),
                         albumItem(AlbumSpec.RECENTLY_DELETED),
                     ),
@@ -135,14 +135,14 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
                             vm.settings.sidebarCollapsed = (if (shut) folded - heading else folded + heading).joinToString(",")
                         }
                     }
-                    if (!shut) items(entries, key = { "$heading/" + it.key }) { e -> SideItem(e.icon, e.title, e.selected, e.onClick) }
+                    if (!shut) items(entries, key = { "$heading/" + it.key }) { e -> SideItem(e.icon, e.title, e.selected, vm = vm, pinKey = e.pinKey, onClick = e.onClick) }
                 }
             }
         }
     }
 }
 
-private class SideEntry(val key: String, val icon: ImageVector, val title: String, val selected: Boolean, val onClick: () -> Unit)
+private class SideEntry(val key: String, val icon: ImageVector, val title: String, val selected: Boolean, val pinKey: String? = null, val onClick: () -> Unit)
 
 /** A sidebar heading with the arrow that folds its section away (iPad). */
 @Composable
@@ -163,25 +163,25 @@ private fun SideHeading(title: String, collapsed: Boolean, onToggle: () -> Unit)
 }
 
 @Composable
-private fun SideItem(icon: ImageVector, title: String, selected: Boolean, onClick: () -> Unit) {
+private fun SideItem(icon: ImageVector, title: String, selected: Boolean, vm: MainViewModel? = null, pinKey: String? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     val bg by androidx.compose.animation.animateColorAsState(if (selected) p.accent else p.accent.copy(alpha = 0f), androidx.compose.animation.core.tween(220), label = "side")
     val fg by androidx.compose.animation.animateColorAsState(if (selected) Color.White else p.label, androidx.compose.animation.core.tween(220), label = "sideText")
     val ic by androidx.compose.animation.animateColorAsState(if (selected) Color.White else p.accent, androidx.compose.animation.core.tween(220), label = "sideIcon")
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .background(bg)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = ic, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(
-            title, color = fg, fontSize = 16.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+    // Touch and hold an album, media type or utility to pin it (or unpin it), as on iPad.
+    val row: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().background(bg).padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = ic, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                title, color = fg, fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
+    if (vm != null) Pinnable(vm, pinKey, onClick = onClick, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))) { row() }
+    else Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) { row() }
 }

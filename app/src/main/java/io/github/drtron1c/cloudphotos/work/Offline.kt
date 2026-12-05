@@ -184,7 +184,9 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             out.addAll(page)
             start += page.size
         }
-        return out.reversed() // oldest first, like the grid
+        // Hidden (and deleted) photos are never kept offline in any album but Hidden.
+        val keep = if (spec.kind == AlbumKind.Hidden || spec.kind == AlbumKind.Deleted) out else out.filter { !it.isHidden && !it.isDeleted }
+        return keep.reversed() // oldest first, like the grid
     }
 
     companion object {

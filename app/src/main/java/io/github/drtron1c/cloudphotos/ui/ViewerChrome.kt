@@ -13,6 +13,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -365,10 +367,16 @@ class VideoHandle(
     val saveFrame: (toLibrary: Boolean) -> Unit,
 )
 
+/** How long to hold the progress bar before it opens out into single frames (as on iPhone). */
+const val HOLD_FOR_FRAMES_MS = 500L
+
 /**
  * iOS 18 and 26's video controls along the bottom: Play/Pause, a thin progress bar and the
- * speaker, each in its own glass. Drag the bar to scrub frame by frame — the picture follows your
- * finger and the exact time (to the hundredth) shows above while you do — or tap it to jump.
+ * speaker, each in its own glass. Drag the bar to scrub — the picture follows your finger and the
+ * exact time (to the hundredth) shows above — or tap it to jump. Hold it still for half a second
+ * and it opens out into the video's frames, zoomed in to one frame each: keep your finger down and
+ * drag to go frame by frame (a tick for each). Let go and it stays a moment, so you can carry on,
+ * then folds back into the bar.
  */
 @Composable
 internal fun VideoBar(
@@ -378,6 +386,7 @@ internal fun VideoBar(
     startMuted: Boolean,
     hasSound: Boolean,
     modifier: Modifier,
+    haptics: Boolean = true,
 ) {
     val p = LocalPalette.current
     var position by remember { mutableLongStateOf(0L) }
@@ -436,6 +445,48 @@ internal fun VideoBar(
     val fraction = if (scrub >= 0f) scrub else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val track by animateDpAsState(if (touching || scrub >= 0f) 9.dp else 5.dp, label = "videoTrack")
 
+    // Frame by frame: the strip of frames the bar opens out into when you hold it.
+    val strip = frames?.let { rememberStripState(it) }
+    var framesShown by remember { mutableStateOf(false) }
+    var framesStarted by remember { mutableStateOf(false) }
+    var framesScrubbing by remember { mutableStateOf(false) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    fun framesBegin() {
+        if (framesScrubbing) return
+        framesScrubbing = true
+        resumeAfter = player.playWhenReady
+        player.playWhenReady = false
+        frames?.exact()
+    }
+    fun framesEnd() {
+        if (!framesScrubbing) return
+        framesScrubbing = false
+        if (resumeAfter) player.playWhenReady = true
+        resumeAfter = false
+    }
+    val stripPosition: () -> Long = { player.currentPosition }
+    val stripPlaying: () -> Boolean = { player.playWhenReady && player.playbackState != Player.STATE_ENDED }
+    val stripSeek: (Long) -> Unit = { seeker.to(it) }
+    val stripScrubbing: (Long?) -> Unit = { show -> if (show != null) { framesBegin(); shownMs = show } else framesEnd() }
+    // Once the strip is up (and laid out), the finger that's holding the bar drives it.
+    LaunchedEffect(framesShown) {
+        if (!framesShown || strip == null) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        strip.setDuration(duration)
+        strip.touchDown()
+        strip.zoomIn()
+        framesStarted = true
+        // Back to the bar once it has zoomed out again and nothing is touching it.
+        snapshotFlow { strip.touching || strip.zoomTarget > 0f || touching }.collectLatest { busy ->
+            if (!busy) {
+                delay(500)
+                framesShown = false
+                framesStarted = false
+            }
+        }
+    }
+
     Box(modifier.fillMaxWidth()) {
         if (buffering && playing) {
             CircularProgressIndicator(
@@ -450,9 +501,9 @@ internal fun VideoBar(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                // The exact time, while scrubbing.
+                // The exact time, while scrubbing (the frames show their own).
                 Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
-                    if (scrub >= 0f) {
+                    if (scrub >= 0f && !framesShown) {
                         GlassSurface(Modifier.height(28.dp), cornerRadius = null, elevation = 4.dp) {
                             Text(
                                 preciseTime(shownMs), color = p.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -461,8 +512,9 @@ internal fun VideoBar(
                         }
                     }
                 }
+                val barHeight by animateDpAsState(if (framesShown) 60.dp else 48.dp, tween(260, easing = Motion.IosEase), label = "barHeight")
                 Row(
-                    Modifier.padding(horizontal = 16.dp).widthIn(max = 760.dp).fillMaxWidth().height(48.dp),
+                    Modifier.padding(horizontal = 16.dp).widthIn(max = 760.dp).fillMaxWidth().height(barHeight),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlassCircle {
@@ -475,41 +527,102 @@ internal fun VideoBar(
                         }
                     }
                     Spacer(Modifier.width(10.dp))
-                    GlassSurface(Modifier.weight(1f).height(48.dp), cornerRadius = null, elevation = 6.dp) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 20.dp)
-                                .semantics { contentDescription = "Video progress" }
-                                .pointerInput(player) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { touching = true; begin() },
-                                        onHorizontalDrag = { change, dx ->
-                                            change.consume()
-                                            seekTo(scrubFraction(scrub, dx, size.width.toFloat()))
-                                        },
-                                        onDragEnd = { touching = false; end() },
-                                        onDragCancel = { touching = false; end() },
-                                    )
+                    // One box owns the finger from start to end, whether it's the bar or the frames showing.
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .semantics { contentDescription = "Video progress" }
+                            .pointerInput(player, strip) {
+                                val slop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    // The frames are up: they take new touches themselves.
+                                    if (framesShown) return@awaitEachGesture
+                                    down.consume()
+                                    touching = true
+                                    val w = (size.width - 40.dp.toPx()).coerceAtLeast(1f)
+                                    var mode = 0 // 0: not yet known, 1: dragging the bar, 2: frame by frame
+                                    var travelled = 0f
+                                    var lastX = down.position.x
+                                    var clock = down.uptimeMillis
+                                    var ended = false
+                                    fun holdForFrames() {
+                                        mode = 2
+                                        framesShown = true
+                                        if (haptics) view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                    }
+                                    try {
+                                        while (true) {
+                                            val ev = withTimeoutOrNull(40L) { awaitPointerEvent() }
+                                            if (ev == null) {
+                                                clock += 40
+                                                if (mode == 0 && strip != null && clock - down.uptimeMillis >= HOLD_FOR_FRAMES_MS) holdForFrames()
+                                                continue
+                                            }
+                                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            clock = c.uptimeMillis
+                                            if (!c.pressed) {
+                                                c.consume()
+                                                when (mode) {
+                                                    0 -> { begin(); seekTo((c.position.x - 20.dp.toPx()) / w); end() } // a tap: go there
+                                                    1 -> end()
+                                                    2 -> strip?.touchUp()
+                                                }
+                                                ended = true
+                                                break
+                                            }
+                                            val dx = c.position.x - lastX
+                                            lastX = c.position.x
+                                            if (mode == 0) {
+                                                travelled += kotlin.math.abs(dx)
+                                                if (travelled > slop) { mode = 1; begin() }
+                                                else if (strip != null && clock - down.uptimeMillis >= HOLD_FOR_FRAMES_MS) holdForFrames()
+                                            }
+                                            when (mode) {
+                                                1 -> { c.consume(); seekTo(scrubFraction(scrub, dx, w)) }
+                                                2 -> { c.consume(); if (dx != 0f && framesStarted) strip?.dragBy(dx) }
+                                            }
+                                        }
+                                    } finally {
+                                        touching = false
+                                        if (!ended) when (mode) {
+                                            1 -> end()
+                                            2 -> strip?.touchUp()
+                                        }
+                                    }
                                 }
-                                .pointerInput(player) {
-                                    detectTapGestures(
-                                        onPress = {
-                                            touching = true
-                                            tryAwaitRelease()
-                                            touching = false
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (framesShown && strip != null) {
+                            // The frames, on a dark glass so they read over any video.
+                            GlassSurface(Modifier.fillMaxSize(), cornerRadius = 14.dp, dark = true, elevation = 6.dp) {}
+                            FrameStrip(
+                                strip, duration,
+                                position = stripPosition,
+                                playing = stripPlaying,
+                                seek = stripSeek,
+                                scrubbing = stripScrubbing,
+                                haptics = haptics,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            )
+                        } else {
+                            GlassSurface(Modifier.fillMaxSize(), cornerRadius = null, elevation = 6.dp) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 20.dp)
+                                        .drawBehind {
+                                            val h = track.toPx()
+                                            val y = (size.height - h) / 2f
+                                            val r = CornerRadius(h / 2f, h / 2f)
+                                            drawRoundRect(p.label.copy(alpha = 0.22f), Offset(0f, y), Size(size.width, h), r)
+                                            drawRoundRect(p.label, Offset(0f, y), Size((size.width * fraction).coerceAtLeast(h), h), r)
                                         },
-                                        onTap = { o -> begin(); seekTo(o.x / size.width.coerceAtLeast(1)); end() },
-                                    )
-                                }
-                                .drawBehind {
-                                    val h = track.toPx()
-                                    val y = (size.height - h) / 2f
-                                    val r = CornerRadius(h / 2f, h / 2f)
-                                    drawRoundRect(p.label.copy(alpha = 0.22f), Offset(0f, y), Size(size.width, h), r)
-                                    drawRoundRect(p.label, Offset(0f, y), Size((size.width * fraction).coerceAtLeast(h), h), r)
-                                },
-                        )
+                                )
+                            }
+                        }
                     }
                     if (hasSound) {
                         Spacer(Modifier.width(10.dp))

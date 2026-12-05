@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material3.AlertDialog
@@ -59,8 +61,79 @@ class Pin(
     val icon: String,
     val locked: Boolean = false,
     val list: (() -> MediaList?)? = null,
+    /** A person's face for the cover (People & Pets). */
+    val face: Pair<String, FloatArray>? = null,
     val open: () -> Unit,
 )
+
+/** Collections that open as an album, and the key each is pinned under. */
+private val SPEC_PINS = listOf(
+    "favourites" to AlbumSpec.FAVORITES,
+    "recent_saved" to AlbumSpec.RECENTLY_SAVED,
+    "videos" to AlbumSpec.VIDEOS,
+    "live" to AlbumSpec.LIVE,
+    "panoramas" to AlbumSpec.PANORAMAS,
+    "slomo" to AlbumSpec.SLOMO,
+    "timelapse" to AlbumSpec.TIMELAPSE,
+    "screenshots" to AlbumSpec.SCREENSHOTS,
+    "bursts" to AlbumSpec.BURSTS,
+    "hidden" to AlbumSpec.HIDDEN,
+    "deleted" to AlbumSpec.RECENTLY_DELETED,
+)
+
+/** Collections made on this device that can be pinned (their lists' keys without "virtual:"). */
+private val VIRTUAL_PINS = setOf("edited", "viewed", "duplicates", "onthisday")
+
+/**
+ * The key [spec] is pinned under, or null if it can't be pinned (a search, say): albums and shared
+ * albums by their own key, media types, Hidden, Recently Deleted and the Utilities by name.
+ */
+fun pinKeyFor(spec: AlbumSpec): String? {
+    SPEC_PINS.firstOrNull { it.second.key == spec.key }?.let { return it.first }
+    val k = spec.key
+    if (k.startsWith("album:") || k.startsWith("shared:")) return k
+    val v = k.removePrefix("virtual:")
+    if (v != k && (v in VIRTUAL_PINS || v.startsWith("util:"))) return v
+    return null
+}
+
+fun isPinned(vm: MainViewModel, key: String) = key in pinnedKeys(vm)
+
+/** Pins [key] (at the end, as on iPhone) or unpins it. */
+fun setPinned(vm: MainViewModel, key: String, on: Boolean) {
+    val now = pinnedKeys(vm)
+    vm.settings.pinnedCollections = (if (on) (now - key) + key else now - key).joinToString(",")
+}
+
+/** iPhone's touch-and-hold menu on a collection: Pin, or Unpin. */
+@Composable
+fun PinMenu(vm: MainViewModel, key: String, expanded: Boolean, onDismiss: () -> Unit) {
+    val pinned = isPinned(vm, key)
+    IosMenu(expanded = expanded, onDismiss = onDismiss) {
+        IosMenuItem(if (pinned) "Unpin" else "Pin", if (pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin) {
+            onDismiss()
+            setPinned(vm, key, !pinned)
+            vm.toast(if (pinned) "Unpinned" else "Pinned to Collections")
+        }
+    }
+}
+
+/**
+ * Something you tap to open and can touch and hold to pin, like a collection on iPhone. Without a
+ * [pinKey] it's just tappable.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun Pinnable(vm: MainViewModel, pinKey: String?, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            if (pinKey == null) modifier.clickable(onClick = onClick)
+            else modifier.combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = if (isPinned(vm, pinKey)) "Unpin" else "Pin"),
+        ) { content() }
+        if (pinKey != null) PinMenu(vm, pinKey, menu) { menu = false }
+    }
+}
 
 /** Everything that can be pinned, in the order the Modify sheet lists it. */
 fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
@@ -72,8 +145,9 @@ fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
             if (l != null) vm.openList(l) else vm.toast("Still organising your library… ${(vm.index.progress * 100).toInt()}%")
         }
     val out = ArrayList<Pin>()
-    out += spec("favourites", AlbumSpec.FAVORITES)
-    out += spec("recent_saved", AlbumSpec.RECENTLY_SAVED)
+    val specs = SPEC_PINS.toMap()
+    out += spec("favourites", specs.getValue("favourites"))
+    out += spec("recent_saved", specs.getValue("recent_saved"))
     out += Pin("memories", "Memories", "onthisday") { vm.open(Route.Memories) }
     out += Pin("people", "People & Pets", "people") { vm.open(Route.People) }
     out += Pin("places", "Places", "place") { vm.open(Route.Places) }
@@ -92,7 +166,13 @@ fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
         if (vm.utilities[k].isNullOrEmpty()) continue
         out += virtual("util:$k", UTILITY_TITLES.getValue(k), UTILITY_ICONS.getValue(k)) { vm.utilityList(k) }
     }
+    out += Pin("similar", "Similar Photos", "duplicates") { vm.open(Route.Similar) }
     for (a in vm.userAlbums) out += spec("album:${a.recordName}", AlbumSpec.user(a.recordName, a.title))
+    for (sa in vm.sharedAlbums) AlbumSpec.shared(sa).let { out += spec(it.key, it) }
+    for (pp in vm.people) {
+        if (pp.person.name.isBlank()) continue
+        out += Pin("person:${pp.person.id}", pp.person.displayName, "people", face = pp.coverAsset to pp.coverBox) { vm.open(Route.Person(pp.person.id)) }
+    }
     // Never a cover picture for these two, locked or not.
     out += spec("hidden", AlbumSpec.HIDDEN, locked = vm.settings.lockPrivateAlbums, cover = false)
     out += spec("deleted", AlbumSpec.RECENTLY_DELETED, locked = vm.settings.lockPrivateAlbums, cover = false)
@@ -115,8 +195,9 @@ fun PinnedCollections(vm: MainViewModel, activity: FragmentActivity?, tile: Dp, 
     val p = LocalPalette.current
     var resetMenu by remember { mutableStateOf(false) }
     var modifying by remember { mutableStateOf(false) }
-    var keys by remember { mutableStateOf(pinnedKeys(vm)) }
-    val options = remember(vm.userAlbums, vm.utilities, vm.settings.recentlyViewedEnabled, vm.settings.lockPrivateAlbums) {
+    // Live from Settings, so pinning from anywhere (touch and hold a collection) shows up at once.
+    val keys = pinnedKeys(vm)
+    val options = remember(vm.userAlbums, vm.sharedAlbums, vm.people, vm.utilities, vm.settings.recentlyViewedEnabled, vm.settings.lockPrivateAlbums) {
         pinOptions(vm, activity)
     }
     val byKey = options.associateBy { it.key }
@@ -136,7 +217,6 @@ fun PinnedCollections(vm: MainViewModel, activity: FragmentActivity?, tile: Dp, 
                         onClick = {
                             resetMenu = false
                             vm.settings.pinnedCollections = DEFAULT_PINS
-                            keys = pinnedKeys(vm)
                         },
                     )
                 }
@@ -149,7 +229,7 @@ fun PinnedCollections(vm: MainViewModel, activity: FragmentActivity?, tile: Dp, 
         }
     }
     if (modifying) {
-        ModifyPinned(options, keys, onChange = { keys = it; vm.settings.pinnedCollections = it.joinToString(",") }) { modifying = false }
+        ModifyPinned(options, keys, onChange = { vm.settings.pinnedCollections = it.joinToString(",") }) { modifying = false }
     }
 }
 
@@ -162,13 +242,16 @@ private fun PinTile(vm: MainViewModel, pin: Pin, size: Dp) {
     val coverIndex = if (count <= 0) -1 else if (vm.settings.newestOnTop) 0 else count - 1
     val cover = if (coverIndex >= 0) list?.get(coverIndex) else null
     androidx.compose.runtime.LaunchedEffect(list, count) { if (coverIndex >= 0) list?.ensure(coverIndex) }
-    Column(Modifier.staggerIn().width(size).pressScale().clickable(onClick = pin.open)) {
+    Pinnable(vm, pin.key, onClick = pin.open, modifier = Modifier.staggerIn().width(size).pressScale()) {
+    Column {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(p.placeholder),
             contentAlignment = Alignment.Center,
         ) {
             val req = cover?.let { thumbRequest(vm, it) }
-            if (req != null && !pin.locked) {
+            if (pin.face != null) {
+                PhotoById(vm, pin.face.first, Modifier.fillMaxSize(), crop = pin.face.second)
+            } else if (req != null && !pin.locked) {
                 AsyncImage(req, pin.title, imageLoader = vm.imageLoader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 Icon(iconFor(AlbumSpec.virtual(pin.key, pin.title, pin.icon)), null, tint = p.accent, modifier = Modifier.size(38.dp))
@@ -183,6 +266,7 @@ private fun PinTile(vm: MainViewModel, pin: Pin, size: Dp) {
         Spacer(Modifier.height(6.dp))
         Text(pin.title, color = p.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(if (count >= 0) "%,d".format(count) else " ", color = p.secondaryLabel, fontSize = 13.sp)
+    }
     }
 }
 

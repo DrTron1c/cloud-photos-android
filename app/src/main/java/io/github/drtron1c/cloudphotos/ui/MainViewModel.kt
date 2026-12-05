@@ -576,7 +576,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val newestTop = settings.newestOnTop
         if (offlineMode) {
             return StaticList(key, spec, viewModelScope, ::handleError, staleMs = 0) {
-                val items = withContext(Dispatchers.IO) { graph.offline.manifest(spec.key) } ?: emptyList()
+                val all = withContext(Dispatchers.IO) { graph.offline.manifest(spec.key) } ?: emptyList()
+                // Hidden photos stay out of everything but Hidden, offline copies included.
+                val items = if (spec.kind == AlbumKind.Hidden || spec.kind == AlbumKind.Deleted) all else all.filter { !it.isHidden && !it.isDeleted }
                 if (newestTop) items.reversed() else items
             }
         }

@@ -44,6 +44,8 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Slideshow
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -424,6 +426,20 @@ private fun AlbumGrid(vm: MainViewModel, list: MediaList, level: Int, covered: B
             Box {
                 Pill(icon = Icons.Filled.MoreHoriz, onClick = { menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    // Pin to the top of Collections (as on iPhone), or unpin.
+                    val pinKey = pinKeyFor(spec)
+                    if (pinKey != null) {
+                        val pinned = isPinned(vm, pinKey)
+                        DropdownMenuItem(
+                            text = { Text(if (pinned) "Unpin" else "Pin") },
+                            leadingIcon = { Icon(if (pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin, null) },
+                            onClick = {
+                                menu = false
+                                setPinned(vm, pinKey, !pinned)
+                                vm.toast(if (pinned) "Unpinned" else "Pinned to Collections")
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Slideshow") },
                         leadingIcon = { Icon(Icons.Outlined.Slideshow, null) },

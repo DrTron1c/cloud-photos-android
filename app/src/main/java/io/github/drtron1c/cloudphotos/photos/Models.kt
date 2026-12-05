@@ -49,6 +49,8 @@ data class Asset(
     val isEdited: Boolean = false,
     /** When it went to Recently Deleted (0 if it isn't there, or iCloud didn't say). */
     val deletedDate: Long = 0L,
+    /** In Recently Deleted (some of iCloud's orderings still list these). */
+    val isDeleted: Boolean = false,
 ) {
     val isLive get() = !isVideo && liveVideo != null
 
@@ -289,6 +291,7 @@ data class Asset(
                     longitude = location?.get(1),
                     isEdited = edited != null || (adjustment.isNotEmpty() && adjustment != "none"),
                     deletedDate = af.longField("dateExpunged") ?: 0L,
+                    isDeleted = (af.longField("isDeleted") ?: 0L) == 1L,
                 )
             }
             return out

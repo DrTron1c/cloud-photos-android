@@ -17,6 +17,10 @@ import kotlinx.coroutines.launch
  * (newest at the bottom) unless [newestOnTop]. Cells ask for their index and the list
  * fetches the surrounding run of items on demand, so huge libraries scroll and scrub
  * without loading everything.
+ *
+ * Hidden (and deleted) photos never appear in any list but Hidden (and Recently Deleted), whatever
+ * iCloud's query returns: some of its orderings (Recently Saved's, by date added) and albums do
+ * include them. They're dropped as their page arrives and the positions close up around them.
  */
 class AssetList(
     override val key: String,
@@ -25,9 +29,15 @@ class AssetList(
     private val scope: CoroutineScope,
     private val newestOnTop: Boolean,
     private val onError: (Throwable) -> Unit,
+    /** Drop hidden and deleted items (everywhere but Hidden and Recently Deleted). */
+    private val keepPrivateOut: Boolean = spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted,
 ) : MediaList {
-    override var count by mutableIntStateOf(-1)
-        private set
+    /** How many iCloud says there are (ranks 0 until total), hidden ones included. */
+    private var total by mutableIntStateOf(-1)
+    /** Ranks found to be hidden or deleted, in order: never shown, never counted. */
+    private var hiddenRanks by mutableStateOf(IntArray(0))
+
+    override val count: Int get() = total.let { t -> if (t < 0) -1 else (t - hiddenRanks.size).coerceAtLeast(0) }
     override var refreshing by mutableStateOf(false)
         private set
 
@@ -37,8 +47,28 @@ class AssetList(
     private var generation = 0
     private var countJob: Job? = null
 
-    private fun rankFor(index: Int, c: Int = count) = if (newestOnTop) index else c - 1 - index
-    private fun indexFor(rank: Int, c: Int = count) = if (newestOnTop) rank else c - 1 - rank
+    /** The rank of the [v]th visible item (newest first), stepping over hidden ranks. */
+    private fun rankOfVisible(v: Int): Int {
+        var r = v
+        for (h in hiddenRanks) if (h <= r) r++ else break
+        return r
+    }
+
+    /** How many visible items are newer than [rank]. */
+    private fun visibleBefore(rank: Int): Int {
+        var n = 0
+        for (h in hiddenRanks) if (h < rank) n++ else break
+        return rank - n
+    }
+
+    private fun rankFor(index: Int, c: Int = count) = rankOfVisible(if (newestOnTop) index else c - 1 - index)
+    private fun indexFor(rank: Int, c: Int = count): Int {
+        if (hiddenRanks.binarySearch(rank) >= 0) return -1
+        val v = visibleBefore(rank)
+        return if (newestOnTop) v else c - 1 - v
+    }
+
+    private fun isPrivate(a: Asset) = keepPrivateOut && (a.isHidden || a.isDeleted)
 
     /** Display position for iCloud rank [rank]. */
     fun positionOfRank(rank: Int): Int = indexFor(rank)
@@ -46,7 +76,8 @@ class AssetList(
     /** Item at display position [index]. */
     override operator fun get(index: Int): Asset? {
         val c = count
-        return if (c <= 0 || index < 0 || index >= c) null else items[rankFor(index, c)]
+        if (c <= 0 || index < 0 || index >= c) return null
+        return items[rankFor(index, c)]?.takeIf { !isPrivate(it) }
     }
 
     private fun rankOf(assetId: String): Int = items.entries.firstOrNull { it.value.id == assetId }?.key ?: -1
@@ -58,12 +89,12 @@ class AssetList(
     }
 
     override fun start() {
-        if (count >= 0 || countJob?.isActive == true) return
+        if (total >= 0 || countJob?.isActive == true) return
         countJob = scope.launch {
             try {
-                count = api.count(spec)
+                total = api.count(spec)
             } catch (e: Throwable) {
-                if (count < 0) count = 0
+                if (total < 0) total = 0
                 onError(e)
             }
         }
@@ -80,7 +111,8 @@ class AssetList(
                     items.clear()
                     loadedAt.clear()
                     inFlight.clear()
-                    count = newCount
+                    hiddenRanks = IntArray(0)
+                    total = newCount
                 }
             } catch (e: Throwable) {
                 onError(e)
@@ -92,11 +124,11 @@ class AssetList(
 
     /** Cheap check (one count query); reloads only if the album changed size. */
     override fun checkForChanges() {
-        if (count < 0 || refreshing) return
+        if (total < 0 || refreshing) return
         scope.launch {
             try {
                 val n = api.count(spec)
-                if (n != count) refresh()
+                if (n != total) refresh()
             } catch (_: Throwable) {
             }
         }
@@ -110,7 +142,7 @@ class AssetList(
     }
 
     private fun ensureRank(rank: Int) {
-        val c = count
+        val c = total
         if (rank < 0 || rank >= c) return
         val now = System.currentTimeMillis()
         val have = items[rank]
@@ -129,13 +161,22 @@ class AssetList(
                 val page = api.page(spec, start, PAGE)
                 if (gen == generation) {
                     val t = System.currentTimeMillis()
+                    var found: MutableList<Int>? = null
                     page.forEachIndexed { i, asset ->
-                        items[start + i] = asset
+                        if (isPrivate(asset)) {
+                            // Never kept, never shown: the positions close up around it.
+                            items.remove(start + i)
+                            if (hiddenRanks.binarySearch(start + i) < 0) (found ?: ArrayList<Int>().also { found = it }) += start + i
+                        } else {
+                            items[start + i] = asset
+                        }
                         loadedAt[start + i] = t
                     }
-                    if (page.isEmpty() && start < count) {
+                    found?.let { hiddenRanks = (hiddenRanks.toList() + it).sorted().toIntArray() }
+                    if (page.isEmpty() && start < total) {
                         // The count was optimistic (items removed elsewhere); trim it.
-                        count = start
+                        total = start
+                        hiddenRanks = hiddenRanks.filter { it < start }.toIntArray()
                     }
                 }
             } catch (e: Throwable) {
@@ -148,13 +189,14 @@ class AssetList(
 
     private fun isFresh(i: Int, now: Long): Boolean {
         val s = loadedAt[i] ?: return false
-        return items[i] != null && now - s < STALE_MS
+        return (items[i] != null || hiddenRanks.binarySearch(i) >= 0) && now - s < STALE_MS
     }
 
     /** Replace an item after an edit (favourite etc.). */
     override fun update(asset: Asset) {
         val r = rankOf(asset.id)
-        if (r >= 0) items[r] = asset
+        if (r < 0) return
+        if (isPrivate(asset)) removeAll(setOf(asset.id)) else items[r] = asset
     }
 
     /** Drop items that left this album (deleted, hidden, recovered…) and close the gaps. */
@@ -174,7 +216,8 @@ class AssetList(
             items[r - shift] = asset
             stamps[r]?.let { loadedAt[r - shift] = it }
         }
-        count = (count - ranks.size).coerceAtLeast(0)
+        hiddenRanks = hiddenRanks.map { h -> h - ranks.count { it < h } }.toIntArray()
+        total = (total - ranks.size).coerceAtLeast(0)
     }
 
     companion object {

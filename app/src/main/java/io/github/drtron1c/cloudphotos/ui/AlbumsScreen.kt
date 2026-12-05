@@ -271,7 +271,7 @@ fun AlbumsTab(vm: MainViewModel) {
                         CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.open(Route.Memories) })
                         if (!shut) {
                             if (vm.memories.isEmpty()) {
-                                CollectionButtonsRow(listOf(CollectionAction(Icons.Outlined.AutoAwesome, "Memories") { vm.open(Route.Memories) }))
+                                CollectionButtonsRow(vm, listOf(CollectionAction(Icons.Outlined.AutoAwesome, "Memories", "memories") { vm.open(Route.Memories) }))
                             } else {
                                 LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     items(vm.memories.take(12), key = { it.id }) { m -> MemoryCard(vm, m, Modifier.width(tile * 1.8f), height = tile * 1.2f) }
@@ -314,7 +314,7 @@ fun AlbumsTab(vm: MainViewModel) {
                     Column {
                         CollectionHeader(sec.title, shut, { toggle(sec) })
                         if (!shut) {
-                            CollectionButtonsRow(AlbumSpec.MEDIA_TYPES.map { spec -> CollectionAction(iconFor(spec), spec.title) { openAlbum(vm, activity, spec) } })
+                            CollectionButtonsRow(vm, AlbumSpec.MEDIA_TYPES.map { spec -> CollectionAction(iconFor(spec), spec.title, pinKeyFor(spec)) { openAlbum(vm, activity, spec) } })
                         }
                     }
                 }
@@ -329,7 +329,7 @@ fun AlbumsTab(vm: MainViewModel) {
                     }
                     Column {
                         CollectionHeader(sec.title, shut, { toggle(sec) })
-                        if (!shut) CollectionButtonsRow(utilityButtons(vm, activity), locked = setOf("Hidden", "Recently Deleted").takeIf { s.lockPrivateAlbums } ?: emptySet())
+                        if (!shut) CollectionButtonsRow(vm, utilityButtons(vm, activity), locked = setOf("Hidden", "Recently Deleted").takeIf { s.lockPrivateAlbums } ?: emptySet())
                     }
                 }
             }
@@ -390,7 +390,7 @@ fun AlbumsTab(vm: MainViewModel) {
 }
 
 /** One button in Media Types or Utilities. */
-private class CollectionAction(val icon: ImageVector, val title: String, val onClick: () -> Unit)
+private class CollectionAction(val icon: ImageVector, val title: String, val pinKey: String? = null, val onClick: () -> Unit)
 
 /** The Utilities buttons, in iPhone's order. */
 private fun utilityButtons(vm: MainViewModel, activity: FragmentActivity?): List<CollectionAction> {
@@ -399,20 +399,20 @@ private fun utilityButtons(vm: MainViewModel, activity: FragmentActivity?): List
         if (l != null) vm.openList(l) else vm.toast("Still organising your library… ${(vm.index.progress * 100).toInt()}%")
     }
     val out = ArrayList<CollectionAction>()
-    out += CollectionAction(iconFor(AlbumSpec.RECENTLY_SAVED), "Recently Saved", { vm.openAlbum(AlbumSpec.RECENTLY_SAVED) })
-    out += CollectionAction(Icons.Outlined.Map, "Places", { vm.open(Route.Places) })
-    out += CollectionAction(Icons.Outlined.Edit, "Recently Edited", virtual("Recently Edited") { vm.recentlyEditedList() })
-    if (vm.settings.recentlyViewedEnabled) out += CollectionAction(Icons.Outlined.History, "Recently Viewed", virtual("Recently Viewed") { vm.recentlyViewedList() })
-    out += CollectionAction(Icons.Outlined.ContentCopy, "Duplicates", virtual("Duplicates") { vm.duplicatesList() })
-    out += CollectionAction(Icons.Outlined.ContentCopy, "Similar Photos", { vm.open(Route.Similar) })
-    out += CollectionAction(Icons.Outlined.AutoAwesome, "On This Day", virtual("On This Day") { vm.onThisDayList() })
+    out += CollectionAction(iconFor(AlbumSpec.RECENTLY_SAVED), "Recently Saved", "recent_saved", { vm.openAlbum(AlbumSpec.RECENTLY_SAVED) })
+    out += CollectionAction(Icons.Outlined.Map, "Places", "places", { vm.open(Route.Places) })
+    out += CollectionAction(Icons.Outlined.Edit, "Recently Edited", "edited", virtual("Recently Edited") { vm.recentlyEditedList() })
+    if (vm.settings.recentlyViewedEnabled) out += CollectionAction(Icons.Outlined.History, "Recently Viewed", "viewed", virtual("Recently Viewed") { vm.recentlyViewedList() })
+    out += CollectionAction(Icons.Outlined.ContentCopy, "Duplicates", "duplicates", virtual("Duplicates") { vm.duplicatesList() })
+    out += CollectionAction(Icons.Outlined.ContentCopy, "Similar Photos", "similar", { vm.open(Route.Similar) })
+    out += CollectionAction(Icons.Outlined.AutoAwesome, "On This Day", "onthisday", virtual("On This Day") { vm.onThisDayList() })
     for (k in UTILITY_KINDS) {
         if (vm.utilities[k].isNullOrEmpty()) continue
         val title = UTILITY_TITLES.getValue(k)
-        out += CollectionAction(iconFor(AlbumSpec.virtual(k, title, UTILITY_ICONS.getValue(k))), title, virtual(title) { vm.utilityList(k) })
+        out += CollectionAction(iconFor(AlbumSpec.virtual(k, title, UTILITY_ICONS.getValue(k))), title, "util:$k", virtual(title) { vm.utilityList(k) })
     }
-    out += CollectionAction(iconFor(AlbumSpec.HIDDEN), "Hidden", { openAlbum(vm, activity, AlbumSpec.HIDDEN) })
-    out += CollectionAction(iconFor(AlbumSpec.RECENTLY_DELETED), "Recently Deleted", { openAlbum(vm, activity, AlbumSpec.RECENTLY_DELETED) })
+    out += CollectionAction(iconFor(AlbumSpec.HIDDEN), "Hidden", "hidden", { openAlbum(vm, activity, AlbumSpec.HIDDEN) })
+    out += CollectionAction(iconFor(AlbumSpec.RECENTLY_DELETED), "Recently Deleted", "deleted", { openAlbum(vm, activity, AlbumSpec.RECENTLY_DELETED) })
     return out
 }
 
@@ -458,7 +458,7 @@ internal fun CollectionHeader(
 
 /** Media Types and Utilities: two rows of buttons that scroll sideways, as in iOS 26. */
 @Composable
-private fun CollectionButtonsRow(buttons: List<CollectionAction>, locked: Set<String> = emptySet()) {
+private fun CollectionButtonsRow(vm: MainViewModel, buttons: List<CollectionAction>, locked: Set<String> = emptySet()) {
     val p = LocalPalette.current
     val rows = if (buttons.size > 3) 2 else 1
     LazyHorizontalGrid(
@@ -472,15 +472,19 @@ private fun CollectionButtonsRow(buttons: List<CollectionAction>, locked: Set<St
             val icon = b.icon
             val title = b.title
             val onClick = b.onClick
-            Row(
-                Modifier.staggerIn().width(200.dp).fillMaxHeight().clip(RoundedCornerShape(14.dp)).pressScale()
-                    .clickable(onClick = onClick).background(if (p.isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Pinnable(
+                vm, b.pinKey, onClick = onClick,
+                modifier = Modifier.staggerIn().width(200.dp).fillMaxHeight().clip(RoundedCornerShape(14.dp)).pressScale(),
             ) {
-                Icon(icon, null, tint = p.accent, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(title, color = p.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (title in locked) Icon(Icons.Filled.Lock, "Locked", tint = p.secondaryLabel, modifier = Modifier.size(14.dp))
+                Row(
+                    Modifier.fillMaxSize().background(if (p.isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(icon, null, tint = p.accent, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(title, color = p.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (title in locked) Icon(Icons.Filled.Lock, "Locked", tint = p.secondaryLabel, modifier = Modifier.size(14.dp))
+                }
             }
         }
     }
@@ -493,22 +497,24 @@ private fun PeopleRow(vm: MainViewModel, tile: Dp) {
     LaunchedEffect(vm.indexMatchesLibrary, vm.settings.aiPeople) { if (vm.people.isEmpty()) vm.refreshPeople() }
     val people = vm.people.take(20)
     if (people.isEmpty()) {
-        CollectionButtonsRow(listOf(CollectionAction(Icons.Outlined.Face, "People & Pets") { vm.open(Route.People) }))
+        CollectionButtonsRow(vm, listOf(CollectionAction(Icons.Outlined.Face, "People & Pets", "people") { vm.open(Route.People) }))
         return
     }
     val size = tile * 0.72f
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         items(people, key = { it.person.id }) { pp ->
-            Column(
-                Modifier.staggerIn().width(size).pressScale().clickable { vm.open(Route.Person(pp.person.id)) },
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Pinnable(
+                vm, "person:${pp.person.id}".takeIf { pp.person.name.isNotBlank() }, onClick = { vm.open(Route.Person(pp.person.id)) },
+                modifier = Modifier.staggerIn().width(size).pressScale(),
             ) {
-                PhotoById(vm, pp.coverAsset, Modifier.size(size).clip(CircleShape), crop = pp.coverBox)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    pp.person.displayName, color = if (pp.person.name.isBlank()) p.accent else p.label, fontSize = 14.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PhotoById(vm, pp.coverAsset, Modifier.size(size).clip(CircleShape), crop = pp.coverBox)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        pp.person.displayName, color = if (pp.person.name.isBlank()) p.accent else p.label, fontSize = 14.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -574,7 +580,9 @@ fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, title: String = list
     val coverIndex = if (count <= 0) -1 else if (vm.settings.newestOnTop) 0 else count - 1
     val cover = if (coverIndex >= 0) list[coverIndex] else null
     LaunchedEffect(count, cover == null) { if (coverIndex >= 0) list.ensure(coverIndex) }
-    Column(Modifier.staggerIn().width(size).clickable(onClick = onClick)) {
+    // Touch and hold to pin it, as on iPhone.
+    Pinnable(vm, pinKeyFor(list.spec), onClick = onClick, modifier = Modifier.staggerIn().width(size)) {
+    Column {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(p.placeholder),
             contentAlignment = Alignment.Center,
@@ -602,6 +610,7 @@ fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, title: String = list
         Spacer(Modifier.height(6.dp))
         Text(title, color = p.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(if (count < 0) " " else "%,d".format(count), color = p.secondaryLabel, fontSize = 14.sp)
+    }
     }
 }
 
