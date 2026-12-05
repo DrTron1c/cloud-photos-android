@@ -101,3 +101,13 @@ internal fun pullScale(dy: Float, height: Float): Float =
 /** How much of the viewer's background is left while the photo is pulled [dy] px down. */
 internal fun pullFade(dy: Float, height: Float): Float =
     1f - (dy.coerceAtLeast(0f) / (height.coerceAtLeast(1f) * 0.35f)).coerceIn(0f, 1f)
+
+/** Pinched in below this (and let go), the photo closes. */
+internal const val PINCH_CLOSE = 0.8f
+
+/** The photo's size for fingers [ratio] as far apart as they started: freely smaller, only a little bigger. */
+internal fun pinchFollow(ratio: Float): Float =
+    if (ratio >= 1f) 1f + rubber(ratio - 1f, 0.12f) else ratio.coerceAtLeast(0.2f)
+
+/** How much of the viewer's background is left while the photo is pinched to [scale]. */
+internal fun pinchFade(scale: Float): Float = ((scale - 0.45f) / 0.5f).coerceIn(0f, 1f)

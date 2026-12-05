@@ -13,7 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -52,6 +53,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -141,7 +145,7 @@ fun thumbRequest(vm: MainViewModel, asset: Asset): ImageRequest? {
 
 /**
  * The photo grid used by Library, Days view and every album: pinch to change density,
- * tap to open, long-press (and drag) or Select to pick, swipe across cells to select runs.
+ * tap to open, touch and hold for a preview and menu, Select (then swipe or hold-and-drag) to pick.
  */
 @Composable
 fun PhotoGrid(
@@ -181,6 +185,11 @@ fun PhotoGrid(
     var addToShared by remember { mutableStateOf<List<Asset>?>(null) }
     // "Show Selected" (iOS 27): look over just what you've picked, and untick any you don't want.
     var reviewing by remember { mutableStateOf(false) }
+    var askHide by remember { mutableStateOf(false) }
+    var askForever by remember { mutableStateOf(false) }
+    var askRecoverAll by remember { mutableStateOf(false) }
+    var peek by remember { mutableStateOf<Peek?>(null) }
+    val hostView = androidx.compose.ui.platform.LocalView.current
     fun endSelection() {
         selecting = false
         reviewing = false
@@ -343,20 +352,41 @@ fun PhotoGrid(
                             }
                         }
                         .pointerInput(list.key) {
-                            // Long-press a photo to start selecting, keep dragging to select more.
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { pos ->
-                                    if (!selectingNow) selecting = true
-                                    if (beginDrag(pos) && s.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    lastPointer = change.position
-                                    keyAt(change.position)?.let { applyDrag(it) }
-                                },
-                                onDragEnd = { endDrag() },
-                                onDragCancel = { endDrag() },
-                            )
+                            // Touch and hold a photo (iPhone): it comes up with its menu; keep moving
+                            // to drag it into another app. In Select mode: hold and drag to select a run.
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val long = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                                if (selectingNow) {
+                                    if (beginDrag(long.position) && s.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    drag(long.id) { change ->
+                                        change.consume()
+                                        lastPointer = change.position
+                                        keyAt(change.position)?.let { applyDrag(it) }
+                                    }
+                                    endDrag()
+                                    return@awaitEachGesture
+                                }
+                                val k = keyAt(long.position) ?: return@awaitEachGesture
+                                // Cells are keyed by their item's position, in both the plain and the day-by-day grid.
+                                val index = k
+                                val a = list[index] ?: return@awaitEachGesture
+                                if (s.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                peek = Peek(a, index)
+                                long.consume()
+                                val far = viewConfiguration.touchSlop * 2
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val c = ev.changes.firstOrNull { it.id == long.id } ?: break
+                                    if (!c.pressed) { c.consume(); break }
+                                    c.consume()
+                                    if ((c.position - long.position).getDistance() > far && vm.canDragOut(context)) {
+                                        peek = null
+                                        vm.startDragOut(hostView, a)
+                                        break
+                                    }
+                                }
+                            }
                         }
                         .then(
                             if (selecting) Modifier.pointerInput("swipe-" + list.key) {
@@ -576,11 +606,38 @@ fun PhotoGrid(
             ) {
                 when {
                     list.spec.kind == AlbumKind.Deleted -> {
-                        TextButton(onClick = { vm.recover(chosen) { endSelection() } }, enabled = chosen.isNotEmpty()) {
-                            Text("Recover", fontSize = 16.sp)
+                        // Recently Deleted (iPhone): Delete / Recover what's picked — or, with nothing
+                        // picked, Delete All / Recover All. Each asks first, over its button.
+                        val all = chosen.isEmpty()
+                        Box {
+                            TextButton(onClick = { askForever = true }) {
+                                Text(if (all) "Delete All" else "Delete", fontSize = 16.sp, color = p.destructive)
+                            }
+                            IosConfirm(
+                                expanded = askForever,
+                                onDismiss = { askForever = false },
+                                message = if (all) "All items in Recently Deleted will be deleted permanently. This action can't be undone."
+                                else if (chosen.size == 1) "This item will be deleted permanently. This action can't be undone."
+                                else "These ${chosen.size} items will be deleted permanently. This action can't be undone.",
+                                action = if (all) "Delete All Items" else if (chosen.size == 1) "Delete Item" else "Delete ${chosen.size} Items",
+                            ) {
+                                if (all) vm.everythingDeleted { everything -> vm.deleteForever(everything) { endSelection() } }
+                                else vm.deleteForever(chosen) { endSelection() }
+                            }
                         }
                         SelectedLabel(chosen.size, Modifier.weight(1f))
-                        Spacer(Modifier.width(80.dp))
+                        Box {
+                            TextButton(onClick = { if (all) askRecoverAll = true else vm.recover(chosen) { endSelection() } }) {
+                                Text(if (all) "Recover All" else "Recover", fontSize = 16.sp)
+                            }
+                            IosConfirm(
+                                expanded = askRecoverAll,
+                                onDismiss = { askRecoverAll = false },
+                                message = "All items in Recently Deleted will be put back in your library.",
+                                action = "Recover All Items",
+                                destructive = false,
+                            ) { vm.everythingDeleted { everything -> vm.recover(everything) { endSelection() } } }
+                        }
                     }
                     vm.offlineMode -> {
                         SelectedLabel(chosen.size, Modifier.weight(1f))
@@ -594,67 +651,53 @@ fun PhotoGrid(
                             IconButton(onClick = { menu = true }, enabled = chosen.isNotEmpty()) {
                                 Icon(Icons.Outlined.MoreHoriz, "More", tint = tint)
                             }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                if (!reviewing) {
-                                    DropdownMenuItem(
-                                        text = { Text("Show Selected") },
-                                        leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) },
-                                        onClick = { menu = false; reviewing = true },
-                                    )
+                            val hiddenHere = list.spec.kind == AlbumKind.Hidden
+                            IosMenu(expanded = menu, onDismiss = { menu = false }) {
+                                if (!reviewing) IosMenuItem("Show Selected", Icons.Outlined.CheckCircle) { menu = false; reviewing = true }
+                                if (chosen.size == 1) IosMenuItem("Copy", Icons.Outlined.ContentCopy) { menu = false; vm.copyToClipboard(chosen.first()); endSelection() }
+                                // Never for Hidden: the copies would turn up in the library.
+                                if (editable && !hiddenHere && chosen.all { !it.isHidden && io.github.drtron1c.cloudphotos.photos.Uniquify.supports(it.currentFilename) }) {
+                                    IosMenuItem("Duplicate", Icons.Outlined.LibraryAdd) { menu = false; vm.duplicate(chosen) { endSelection() } }
                                 }
+                                if (editable) {
+                                    if (hiddenHere) IosMenuItem("Unhide", Icons.Outlined.Visibility) { menu = false; vm.setHidden(chosen, false) { endSelection() } }
+                                    else IosMenuItem("Hide", Icons.Outlined.VisibilityOff) { menu = false; askHide = true }
+                                }
+                                if (!hiddenHere) {
+                                    IosMenuItem("Slideshow", Icons.Outlined.Slideshow) {
+                                        menu = false
+                                        val l = vm.idsList("selection-show", "Slideshow", chosen.sortedBy { it.date }.map { it.id })
+                                        if (l != null) { endSelection(); vm.open(Route.Slideshow(l.key, 0)) } else vm.toast("Still organising your library…")
+                                    }
+                                }
+                                if (editable) IosMenuItem("Add to Album", Icons.Outlined.Collections) { menu = false; addToAlbum = chosen }
+                                if (vm.sharedAlbums.any { it.canPost } && !hiddenHere) {
+                                    IosMenuItem("Add to Shared Album", Icons.Outlined.Group) { menu = false; addToShared = chosen }
+                                }
+                                if (editable && list.spec.key == "virtual:duplicates") {
+                                    IosMenuItem("Merge", Icons.Outlined.ContentCopy) { menu = false; vm.mergeDuplicates(list, chosen) { endSelection() } }
+                                }
+                                IosMenuGap()
                                 if (editable) {
                                     val allFav = chosen.all { it.isFavorite }
-                                    DropdownMenuItem(
-                                        text = { Text(if (allFav) "Unfavourite" else "Favourite") },
-                                        leadingIcon = { Icon(if (allFav) Icons.Outlined.FavoriteBorder else Icons.Filled.Favorite, null) },
-                                        onClick = { menu = false; vm.setFavorite(chosen, !allFav) { endSelection() } },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Add to Album") },
-                                        leadingIcon = { Icon(Icons.Outlined.Collections, null) },
-                                        onClick = { menu = false; addToAlbum = chosen },
-                                    )
+                                    IosMenuItem(if (allFav) "Unfavourite" else "Favourite", if (allFav) Icons.Outlined.FavoriteBorder else Icons.Filled.Favorite) {
+                                        menu = false; vm.setFavorite(chosen, !allFav) { endSelection() }
+                                    }
                                     if (vm.copiedEdits != null && chosen.any { !it.isVideo }) {
-                                        DropdownMenuItem(
-                                            text = { Text("Paste Edits") },
-                                            leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
-                                            onClick = { menu = false; vm.pasteEdits(chosen); endSelection() },
-                                        )
+                                        IosMenuItem("Paste Edits", Icons.Outlined.ContentPaste) { menu = false; vm.pasteEdits(chosen); endSelection() }
                                     }
                                 }
-                                if (vm.sharedAlbums.any { it.canPost }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Add to Shared Album") },
-                                        leadingIcon = { Icon(Icons.Outlined.Group, null) },
-                                        onClick = { menu = false; addToShared = chosen },
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text("Save to Device") },
-                                    leadingIcon = { Icon(Icons.Outlined.Download, null) },
-                                    onClick = { menu = false; vm.saveToDevice(chosen); endSelection() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Export…") },
-                                    leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
-                                    onClick = { menu = false; vm.exportAssets(chosen, list.spec.title); endSelection() },
-                                )
-                                if (editable) {
-                                    if (list.spec.kind == AlbumKind.Hidden) {
-                                        DropdownMenuItem(
-                                            text = { Text("Unhide") },
-                                            leadingIcon = { Icon(Icons.Outlined.Visibility, null) },
-                                            onClick = { menu = false; vm.setHidden(chosen, false) { endSelection() } },
-                                        )
-                                    } else {
-                                        DropdownMenuItem(
-                                            text = { Text("Hide") },
-                                            leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
-                                            onClick = { menu = false; vm.setHidden(chosen, true) { endSelection() } },
-                                        )
-                                    }
-                                }
+                                IosMenuGap()
+                                IosMenuItem("Save to Device", Icons.Outlined.Download) { menu = false; vm.saveToDevice(chosen); endSelection() }
+                                IosMenuItem("Export…", Icons.Outlined.FolderOpen) { menu = false; vm.exportAssets(chosen, list.spec.title); endSelection() }
                             }
+                            IosConfirm(
+                                expanded = askHide,
+                                onDismiss = { askHide = false },
+                                message = if (chosen.size == 1) "This item will be hidden, but can be found in the Hidden album."
+                                else "These ${chosen.size} items will be hidden, but can be found in the Hidden album.",
+                                action = if (chosen.size == 1) "Hide Item" else "Hide ${chosen.size} Items",
+                            ) { vm.setHidden(chosen, true) { endSelection() } }
                         }
                         if (editable) {
                             IconButton(onClick = {
@@ -669,6 +712,10 @@ fun PhotoGrid(
                 }
             }
             }
+        }
+        // Touch and hold: the photo and its menu, over everything.
+        peek?.let { pk ->
+            GridPeek(vm, list, pk, onDismiss = { peek = null }, onAddToAlbum = { addToAlbum = listOf(it) })
         }
     }
     }

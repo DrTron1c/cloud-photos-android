@@ -411,7 +411,8 @@ private fun utilityButtons(vm: MainViewModel, activity: FragmentActivity?): List
         val title = UTILITY_TITLES.getValue(k)
         out += CollectionAction(iconFor(AlbumSpec.virtual(k, title, UTILITY_ICONS.getValue(k))), title, "util:$k", virtual(title) { vm.utilityList(k) })
     }
-    out += CollectionAction(iconFor(AlbumSpec.HIDDEN), "Hidden", "hidden", { openAlbum(vm, activity, AlbumSpec.HIDDEN) })
+    // Settings › Show Hidden Album off: no Hidden here at all (as on iPhone).
+    if (vm.settings.showHiddenAlbum) out += CollectionAction(iconFor(AlbumSpec.HIDDEN), "Hidden", "hidden", { openAlbum(vm, activity, AlbumSpec.HIDDEN) })
     out += CollectionAction(iconFor(AlbumSpec.RECENTLY_DELETED), "Recently Deleted", "deleted", { openAlbum(vm, activity, AlbumSpec.RECENTLY_DELETED) })
     return out
 }

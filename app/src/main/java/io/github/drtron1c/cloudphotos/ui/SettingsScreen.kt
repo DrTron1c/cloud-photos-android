@@ -351,6 +351,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     ToggleRow("Wi-Fi only", "Don't use mobile data for uploads", s.autoUploadWifiOnly) { vm.setAutoUploadWifiOnly(it) }
                     Divider()
                     ToggleRow("Include screenshots", "Upload screenshots too", s.autoUploadScreenshots) { s.autoUploadScreenshots = it }
+                    Divider()
+                    ToggleRow(
+                        "Upload Right Away",
+                        "Today only: send new photos and videos to iCloud as soon as they're taken, instead of every 15 minutes or so (uses more battery)",
+                        vm.uploadRightAway,
+                    ) { vm.setUploadRightAway(it) }
                     val status = remember(tick) { vm.autoUploadStatus() }
                     if (status.isNotBlank()) {
                         Divider()
@@ -434,6 +440,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         activity.requireUnlock("Turn off album lock") { vm.changeLockPrivateAlbums(false) }
                     } else vm.changeLockPrivateAlbums(on)
                 }
+                Divider()
+                ToggleRow("Show Hidden Album", "Off takes Hidden out of Collections, the sidebar and Pinned, as on iPhone", s.showHiddenAlbum) { s.showHiddenAlbum = it }
+                Divider()
+                ToggleRow("Show Rating Controls", "Stars in a photo's Info, and the rating filter", s.showRatings) { s.showRatings = it }
                 Divider()
                 ToggleRow("Recently Viewed album", "Keep a list of what you've opened (on this device only)", s.recentlyViewedEnabled) {
                     s.recentlyViewedEnabled = it

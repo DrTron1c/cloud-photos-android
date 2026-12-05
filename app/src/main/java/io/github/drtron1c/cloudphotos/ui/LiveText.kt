@@ -27,6 +27,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,8 +164,11 @@ fun LiveTextLayer(
     top: Dp,
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
+    onAction: (DataDetectors.Found) -> Unit = {},
 ) {
     val p = LocalPalette.current
+    // Links, email addresses and phone numbers in the text: offered as buttons, as on iPhone.
+    val found = remember(map) { DataDetectors.find(map.text(map.all())) }
     val accent = p.accent
     val dim by animateFloatAsState(if (state.showAll) 0.28f else 0f, Motion.Fade, label = "dim")
     Box(Modifier.fillMaxSize()) {
@@ -229,11 +233,23 @@ fun LiveTextLayer(
                             pl.place(x.roundToInt(), y.roundToInt())
                         }
                     },
-                    items = listOf(
-                        "Copy" to { onCopy(map.text(current)); state.clear() },
-                        "Select All" to { state.selection = map.all() },
-                        "Share" to { onShare(map.text(current)) },
-                    ),
+                    items = run {
+                        val here = DataDetectors.find(map.text(current)).firstOrNull()
+                        val act = here?.let { f ->
+                            listOf(
+                                when (f.kind) {
+                                    DataDetectors.Kind.Link -> "Open Link"
+                                    DataDetectors.Kind.Email -> "Email"
+                                    DataDetectors.Kind.Phone -> "Call"
+                                } to { onAction(f); state.clear() },
+                            )
+                        }.orEmpty()
+                        act + listOf(
+                            "Copy" to { onCopy(map.text(current)); state.clear() },
+                            "Select All" to { state.selection = map.all() },
+                            "Share" to { onShare(map.text(current)) },
+                        )
+                    },
                 )
             }
         }
@@ -245,10 +261,9 @@ fun LiveTextLayer(
         ) {
             SelectionMenu(
                 Modifier,
-                listOf(
-                    "Copy All" to { onCopy(map.text(map.all())); state.clear() },
-                    "Done" to { state.clear() },
-                ),
+                listOf("Copy All" to { onCopy(map.text(map.all())); state.clear() }) +
+                    found.distinctBy { it.value }.take(3).map { f -> f.label.take(32) to { onAction(f) } } +
+                    listOf("Done" to { state.clear() }),
             )
         }
     }

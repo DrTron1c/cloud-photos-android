@@ -127,6 +127,8 @@ dependencies {
     implementation("com.wireguard.android:tunnel:1.0.20230706")
 
     // On-device AI search: CLIP-style model run with ONNX Runtime.
+    // QR codes in photos (read on the device; ZXing, Apache 2.0)
+    implementation("com.google.zxing:core:3.5.3")
     implementation(project(":aicore"))
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 

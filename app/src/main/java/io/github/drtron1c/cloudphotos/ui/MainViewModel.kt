@@ -30,6 +30,7 @@ import io.github.drtron1c.cloudphotos.net.SessionExpiredException
 import io.github.drtron1c.cloudphotos.photos.AlbumKind
 import io.github.drtron1c.cloudphotos.photos.AlbumSpec
 import io.github.drtron1c.cloudphotos.photos.Asset
+import io.github.drtron1c.cloudphotos.photos.Uniquify
 import io.github.drtron1c.cloudphotos.photos.AssetList
 import io.github.drtron1c.cloudphotos.photos.IndexEntry
 import io.github.drtron1c.cloudphotos.photos.LocalCopies
@@ -639,6 +640,164 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun recentlyEditedList() = virtualList("edited", "Recently Edited", "edited") { it.edited }
 
+    // ----- album membership (the "Not in an Album" filter and Merge) -----
+
+    private var membership: Map<String, Set<String>>? = null
+    private val membershipLock = kotlinx.coroutines.sync.Mutex()
+    /** Every item that's in at least one of your albums (null until looked up). */
+    var inAnyAlbum by mutableStateOf<Set<String>?>(null)
+        private set
+    private var membershipJob: kotlinx.coroutines.Job? = null
+
+    private suspend fun idsOf(spec: AlbumSpec): Set<String> {
+        val total = graph.photos.count(spec)
+        val ids = HashSet<String>()
+        var start = 0
+        while (start < total) {
+            val page = graph.photos.page(spec, start, 100)
+            if (page.isEmpty()) break
+            page.forEach { ids += it.id }
+            start += page.size
+        }
+        return ids
+    }
+
+    /** Which items each of your albums holds (album record name → item ids). */
+    suspend fun albumMembership(fresh: Boolean = false): Map<String, Set<String>> = membershipLock.withLock {
+        if (!fresh) membership?.let { return@withLock it }
+        val out = HashMap<String, Set<String>>()
+        withContext(Dispatchers.IO) { for (al in userAlbums) out[al.recordName] = idsOf(AlbumSpec.user(al.recordName, al.title)) }
+        membership = out
+        inAnyAlbum = out.values.flatten().toHashSet()
+        out
+    }
+
+    private fun loadAlbumMembership() {
+        if (membershipJob?.isActive == true) return
+        membershipJob = viewModelScope.launch {
+            runCatching { albumMembership() }.onFailure { if (it is CancellationException) throw it; handleError(it) }
+        }
+    }
+
+    private fun albumsChanged() {
+        membership = null
+        if (inAnyAlbum != null) { inAnyAlbum = null; loadAlbumMembership() }
+    }
+
+    /** Screenshots (for View Options › Screenshots off). */
+    var screenshotIds by mutableStateOf<Set<String>?>(null)
+        private set
+    private var screenshotJob: kotlinx.coroutines.Job? = null
+
+    private fun loadScreenshots() {
+        if (screenshotJob?.isActive == true) return
+        screenshotJob = viewModelScope.launch {
+            runCatching { screenshotIds = withContext(Dispatchers.IO) { idsOf(AlbumSpec.SCREENSHOTS) } }
+                .onFailure { if (it is CancellationException) throw it; handleError(it) }
+        }
+    }
+
+    /** The Library's filters, as a set (empty = All Items). */
+    fun libraryFilters(): Set<String> =
+        settings.libraryFilter.split(',').map { it.trim() }.filter { it.isNotEmpty() && it != "all" }.toSet()
+
+    /** Still looking up what a filter needs (album contents, screenshots). */
+    val filterLoading: Boolean
+        get() = ("notinalbum" in libraryFilters() && inAnyAlbum == null) || (!settings.showScreenshots && screenshotIds == null)
+
+    /**
+     * The Library with iPhone's filters combined (Favourites, Edited, Photos or Videos, Not in an
+     * Album, a star rating), in captured or added order. Null while the index (or what a filter
+     * needs) is still loading; plain Library when nothing applies.
+     */
+    fun filteredLibrary(keys: Set<String>, byAdded: Boolean): MediaList? {
+        val hideShots = !settings.showScreenshots
+        if (keys.isEmpty() && !hideShots && !byAdded) return list(AlbumSpec.LIBRARY)
+        val notInAlbum = "notinalbum" in keys
+        val inAlbums = if (notInAlbum) inAnyAlbum ?: run { loadAlbumMembership(); return null } else emptySet()
+        val shots = if (hideShots) screenshotIds ?: run { loadScreenshots(); return null } else emptySet()
+        val minStars = keys.firstOrNull { it.startsWith("rating:") }?.substringAfter(':')?.toIntOrNull() ?: 0
+        val keep: (IndexEntry) -> Boolean = { e ->
+            ("favourites" !in keys || e.favourite) &&
+                ("edited" !in keys || e.edited) &&
+                ("photos" !in keys || !e.video) &&
+                ("videos" !in keys || e.video) &&
+                (!notInAlbum || e.id !in inAlbums) &&
+                (minStars == 0 || tagsOf(e.id).rating >= minStars) &&
+                (!hideShots || e.id !in shots)
+        }
+        val id = keys.sorted().joinToString("+").ifEmpty { "all" } + (if (hideShots) "-shots" else "")
+        return if (byAdded) {
+            virtualList("sort:added:$id", "Library", order = { m -> m.sortedWith(compareBy({ it.value.added }, { it.value.date })) }, filter = keep)
+        } else virtualList("filter:$id", "Library", filter = keep)
+    }
+
+    // ----- Duplicates › Merge -----
+
+    /** Every item of [list], loading pages as needed. */
+    private suspend fun allOf(list: MediaList): List<Asset> {
+        val out = ArrayList<Asset>()
+        for (i in 0 until list.count) {
+            var a = list[i]
+            var tries = 0
+            while (a == null && tries < 200) { list.ensure(i); delay(40); a = list[i]; tries++ }
+            a?.let { out += it }
+        }
+        return out
+    }
+
+    /**
+     * Merge (Duplicates, like iPhone): of each set of identical copies the first one added stays,
+     * gaining the others' favourite, caption, rating, keywords and albums; the rest go to Recently
+     * Deleted (for 30 days).
+     */
+    fun mergeDuplicates(list: MediaList, chosen: List<Asset>, done: () -> Unit = {}) {
+        viewModelScope.launch {
+            busy = "Merging…"
+            try {
+                val sums = index.entries.associate { it.id to it.checksum }
+                val wanted = chosen.mapNotNull { sums[it.id]?.takeIf { s -> s.isNotEmpty() } }.toSet()
+                val everything = allOf(list).filter { !it.isHidden && !it.isDeleted }
+                val groups = everything.filter { sums[it.id] in wanted }.groupBy { sums[it.id] }.filter { it.value.size > 1 }
+                if (groups.isEmpty()) { busy = null; toast("Nothing to merge"); done(); return@launch }
+                val added = index.entries.associate { it.id to it.added }
+                val members = albumMembership(fresh = true)
+                val drop = ArrayList<Asset>()
+                for ((_, copies) in groups) {
+                    val sorted = copies.sortedWith(compareBy({ added[it.id] ?: Long.MAX_VALUE }, { it.date }))
+                    var keep = sorted.first()
+                    val others = sorted.drop(1)
+                    if (!keep.isFavorite && others.any { it.isFavorite }) keep = graph.photos.setFavorite(keep, true)
+                    if (keep.caption.isNullOrBlank()) others.firstOrNull { !it.caption.isNullOrBlank() }?.caption?.let { keep = graph.photos.setCaption(keep, it) }
+                    var tags = tagsOf(keep.id)
+                    for (o in others) {
+                        val t = tagsOf(o.id)
+                        if (t.rating > tags.rating) tags = tags.copy(rating = t.rating)
+                        t.keywords.forEach { k -> tags = tags.withKeyword(k) }
+                    }
+                    if (tags != tagsOf(keep.id)) setTags(keep.id, tags)
+                    for ((album, ids) in members) {
+                        if (keep.id !in ids && others.any { it.id in ids }) graph.photos.addToAlbum(album, listOf(keep))
+                    }
+                    forEachListContaining(keep.id) { it.update(keep) }
+                    drop += others
+                }
+                busy = null
+                albumsChanged()
+                val n = groups.size
+                delete(drop) {
+                    toast(if (n == 1) "Merged — the extra copies are in Recently Deleted" else "Merged $n sets — the extra copies are in Recently Deleted")
+                    done()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                busy = null
+                handleError(e)
+            }
+        }
+    }
+
     fun duplicatesList(): MediaList? {
         if (!indexMatchesLibrary) return null
         val groups = index.entries.withIndex()
@@ -968,6 +1127,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 graph.photos.addToAlbum(album.recordName, assets)
                 lists[keyFor(AlbumSpec.user(album.recordName, album.title))]?.refresh()
+                albumsChanged()
                 toast(if (assets.size == 1) "Added to “${album.title}”" else "Added ${assets.size} items to “${album.title}”")
                 done()
             } catch (e: CancellationException) {
@@ -1242,6 +1402,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listFor(AlbumSpec.RECENTLY_DELETED)?.refresh()
         done()
     }) { a -> graph.photos.setDeleted(a, true) }
+
+    /**
+     * Recently Deleted › Delete: gone for good (iCloud keeps nothing to recover). Only for items
+     * already in Recently Deleted.
+     */
+    fun deleteForever(assets: List<Asset>, done: () -> Unit = {}) = batch(assets, {
+        listFor(AlbumSpec.RECENTLY_DELETED)?.removeAll(assets.map { it.id }.toSet())
+        listFor(AlbumSpec.RECENTLY_DELETED)?.refresh()
+        done()
+    }) { a -> graph.photos.expunge(a) }
+
+    /** Everything in Recently Deleted (for Delete All / Recover All). */
+    suspend fun allRecentlyDeleted(): List<Asset> = withContext(Dispatchers.IO) {
+        val spec = AlbumSpec.RECENTLY_DELETED
+        val total = graph.photos.count(spec)
+        val out = ArrayList<Asset>()
+        var start = 0
+        while (start < total) {
+            val page = graph.photos.page(spec, start, 100)
+            if (page.isEmpty()) break
+            out += page
+            start += page.size
+        }
+        out.distinctBy { it.id }
+    }
+
+    /** Loads everything in Recently Deleted, then hands it to [then] (Delete All / Recover All). */
+    fun everythingDeleted(then: (List<Asset>) -> Unit) {
+        viewModelScope.launch {
+            busy = "Loading Recently Deleted…"
+            val all = try {
+                allRecentlyDeleted()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                busy = null
+                handleError(e)
+                return@launch
+            }
+            busy = null
+            if (all.isEmpty()) toast("Recently Deleted is empty") else then(all)
+        }
+    }
+
+    /**
+     * Duplicate: a new copy of each item in iCloud — of what you see (an edited photo's copy has the
+     * edit applied). Live Photos are copied as still photos (iCloud's web uploads can't pair one).
+     */
+    fun duplicate(assets: List<Asset>, done: () -> Unit = {}) {
+        if (assets.isEmpty()) return
+        viewModelScope.launch {
+            val dir = File(getApplication<Application>().cacheDir, "duplicate").apply { mkdirs() }
+            var ok = 0
+            var same = 0
+            assets.forEachIndexed { i, a ->
+                busy = if (assets.size == 1) "Duplicating…" else "Duplicating ${i + 1} of ${assets.size}…"
+                var file: File? = null
+                try {
+                    val f = graph.media.downloadCurrent(a, dir, compatible = false).also { file = it }
+                    val name = a.currentFilename.replace('/', '_')
+                    val marked = withContext(Dispatchers.IO) { Uniquify.apply(f, name, java.util.UUID.randomUUID().toString()) }
+                    if (!marked) { toast("${a.filename}: this kind of file can't be duplicated"); return@forEachIndexed }
+                    if (graph.photos.upload(f, name, a.date)) ok++ else same++
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    toast("${a.filename}: ${friendly(e)}")
+                } finally {
+                    file?.delete()
+                }
+            }
+            busy = null
+            if (ok > 0) {
+                toast(if (ok == 1) "Duplicated — the copy will appear in your library shortly" else "$ok items duplicated")
+                afterUpload(ok)
+            } else if (same > 0) toast("iCloud already has an identical copy")
+            done()
+        }
+    }
 
     fun recover(assets: List<Asset>, done: () -> Unit = {}) = batch(assets, {
         listFor(AlbumSpec.RECENTLY_DELETED)?.removeAll(assets.map { it.id }.toSet())
@@ -1551,8 +1790,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun tagsOf(id: String): AssetTags = tags[id] ?: AssetTags()
 
+    /** Goes up whenever a rating or keyword changes (so the rating filter redraws). */
+    var tagsVersion by mutableIntStateOf(0)
+        private set
+
     fun setTags(id: String, t: AssetTags) {
         if (t.isEmpty) tags.remove(id) else tags[id] = t
+        tagsVersion++
         val snapshot = tags.toMap()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -1681,7 +1925,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun namesIn(assetId: String): List<String> = if (settings.aiPeople) vision.namesIn(assetId) else emptyList()
-    fun facesIn(assetId: String): List<Pair<String, FloatArray>> = if (settings.aiPeople) vision.facesIn(assetId) else emptyList()
+    fun facesIn(assetId: String): List<io.github.drtron1c.cloudphotos.ai.FaceIn> = if (settings.aiPeople) vision.facesIn(assetId) else emptyList()
 
     fun setAiPeople(on: Boolean) {
         settings.aiPeople = on
@@ -2282,7 +2526,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- lifting subjects ----------------
 
     /** The subject lifted from a photo: the cut-out, and where it sits in the photo (fractions). */
-    class Lifted(val assetId: String, val filename: String, val image: Bitmap, val box: android.graphics.RectF)
+    class Lifted(val assetId: String, val filename: String, val image: Bitmap, val box: android.graphics.RectF) {
+        /** The cut-out as a PNG, written once it's lifted (for dragging it into another app). */
+        @Volatile var file: File? = null
+    }
 
     val subjects get() = graph.subjects
     /** Asking (once) whether to download the subject-lifting model. */
@@ -2300,6 +2547,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrNull()
         val bmp = (result as? coil3.request.SuccessResult)?.image?.toBitmap() ?: return null
         return if (bmp.config == Bitmap.Config.HARDWARE) bmp.copy(Bitmap.Config.ARGB_8888, false) else bmp
+    }
+
+    /** QR codes found in photos you've looked at ("" = none), in memory only. */
+    private val qrCodes = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 40
+    }
+
+    /** The QR code in [asset], read on this device (null if there isn't one). Never Hidden / Deleted. */
+    suspend fun qrIn(asset: Asset): String? {
+        if (asset.isVideo || asset.isGif || asset.isHidden || asset.isDeleted) return null
+        synchronized(qrCodes) { qrCodes[asset.id] }?.let { return it.ifEmpty { null } }
+        val bmp = loadForLift(asset) ?: return null
+        val text = withContext(Dispatchers.Default) { runCatching { io.github.drtron1c.cloudphotos.ai.QrReader.read(bmp) }.getOrNull() }
+        synchronized(qrCodes) { qrCodes[asset.id] = text.orEmpty() }
+        return text
     }
 
     /** Looks for the subject while you look at the photo, so touch and hold lifts it at once (never Hidden / Deleted). */
@@ -2336,12 +2598,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val mask = graph.subjects.find(asset.id, bmp, remember = !private) ?: return@runCatching null
                 val one = withContext(Dispatchers.Default) { mask.pick(at.x, at.y) } ?: return@runCatching null
                 val cut = withContext(Dispatchers.Default) { io.github.drtron1c.cloudphotos.ai.SubjectLift.cutOut(bmp, one) } ?: return@runCatching null
-                Lifted(asset.id, asset.filename, cut.first, cut.second)
+                Lifted(asset.id, asset.filename, cut.first, cut.second).also { l ->
+                    // Ready for a drag into another app straight away.
+                    launch(Dispatchers.IO) { runCatching { l.file = liftFile(l) } }
+                }
             }.onFailure { if (it is CancellationException) throw it; android.util.Log.w("LIFT", "couldn't lift: ${it.javaClass.simpleName}") }
                 .getOrNull()
             slow.cancel()
             if (busy == note) busy = null
             done(lifted)
+        }
+    }
+
+    /** Touch and hold the subject of a paused video's frame: lifted, on this device (nothing kept). */
+    fun liftFromFrame(asset: Asset, frame: Bitmap, at: androidx.compose.ui.geometry.Offset, done: (Lifted?) -> Unit) {
+        if (!graph.subjects.ready) { done(null); return }
+        viewModelScope.launch {
+            val lifted = runCatching {
+                val mask = graph.subjects.find("frame:" + asset.id + ":" + System.nanoTime(), frame, remember = false) ?: return@runCatching null
+                val one = withContext(Dispatchers.Default) { mask.pick(at.x, at.y) } ?: return@runCatching null
+                val cut = withContext(Dispatchers.Default) { io.github.drtron1c.cloudphotos.ai.SubjectLift.cutOut(frame, one) } ?: return@runCatching null
+                Lifted(asset.id, asset.filename, cut.first, cut.second).also { l -> launch(Dispatchers.IO) { runCatching { l.file = liftFile(l) } } }
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            done(lifted)
+        }
+    }
+
+    /** Live Text in a paused video's frame: read on this device, never kept. */
+    fun readFrameText(frame: Bitmap, onResult: (io.github.drtron1c.cloudphotos.ai.TextLayout?) -> Unit) {
+        viewModelScope.launch {
+            vision.load()
+            if (!vision.textPack.present()) {
+                if (offlineMode) { onResult(null); return@launch }
+                busy = "Getting the text reader (${megabytes(vision.textPack.downloadSize)}, once)…"
+                val ok = vision.textPack.download(http)
+                busy = null
+                if (!ok) { toast("Couldn't download the text reader"); onResult(null); return@launch }
+            }
+            val layout = runCatching {
+                val bytes = withContext(Dispatchers.Default) {
+                    java.io.ByteArrayOutputStream().also { frame.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+                }
+                withContext(Dispatchers.Default) { vision.readLayout("frame", bytes, remember = false) }
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            onResult(layout)
         }
     }
 
@@ -2362,6 +2662,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return File(dir, l.filename.substringBeforeLast('.') + "_subject.png").also { f ->
             f.outputStream().use { l.image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+    }
+
+    /** Drag the lifted subject into another app (side by side, or a floating window), as on iPad. */
+    fun startDragSubject(view: android.view.View, l: Lifted): Boolean {
+        val app = getApplication<Application>()
+        val f = l.file?.takeIf { it.exists() } ?: runCatching { liftFile(l) }.getOrNull()?.also { l.file = it } ?: return false
+        val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", f)
+        val clip = android.content.ClipData(
+            android.content.ClipDescription(f.name, arrayOf("image/png")),
+            android.content.ClipData.Item(uri),
+        )
+        val flags = android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ
+        return view.startDragAndDrop(clip, ThumbShadow(view, l.image), DRAG_FROM_HERE, flags)
     }
 
     fun copyLifted(l: Lifted) {
@@ -2564,9 +2877,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setAutoUploadWifiOnly(on: Boolean) {
         settings.autoUploadWifiOnly = on
         AutoUploadWorker.schedule(getApplication(), settings.autoUpload, on)
+        if (uploadRightAway) AutoUploadWorker.scheduleInstant(getApplication(), on)
     }
 
     fun autoUploadStatus(): String = prefs.getString(Keys.AUTO_UPLOAD_STATUS, "") ?: ""
+
+    /** Upload Right Away is on (until the end of today, as iOS 27's Sync Immediately). */
+    var uploadRightAway by mutableStateOf(prefs.getLong(Keys.UPLOAD_NOW_UNTIL, 0L) > System.currentTimeMillis())
+        private set
+
+    fun setUploadRightAway(on: Boolean) {
+        val app = getApplication<Application>()
+        if (on) {
+            val midnight = java.time.LocalDate.now(zoneId).plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+            prefs.edit().putLong(Keys.UPLOAD_NOW_UNTIL, midnight).apply()
+            AutoUploadWorker.scheduleInstant(app, settings.autoUploadWifiOnly)
+            AutoUploadWorker.schedule(app, settings.autoUpload, settings.autoUploadWifiOnly)
+        } else {
+            prefs.edit().remove(Keys.UPLOAD_NOW_UNTIL).apply()
+            AutoUploadWorker.cancelInstant(app)
+        }
+        uploadRightAway = on
+    }
 
     fun setWidgetMode(mode: String) {
         settings.widgetMode = mode

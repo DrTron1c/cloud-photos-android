@@ -236,8 +236,15 @@ internal fun InfoPanel(
             val faces = remember(asset.id) { vm.facesIn(asset.id) }
             if (faces.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((n, box) in faces) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
+                    for (f in faces) {
+                        val n = f.name
+                        val box = f.box
+                        // Tap a face for everything of that person (as on iPhone).
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.width(64.dp).clip(RoundedCornerShape(10.dp))
+                                .clickable(onClickLabel = "Show $n") { vm.open(Route.Person(f.personId)) },
+                        ) {
                             Box(Modifier.size(48.dp).clip(CircleShape).background(headBg), contentAlignment = Alignment.Center) {
                                 Text(n.take(1).uppercase(), color = p.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                                 val v = asset.medium ?: asset.thumbnail
@@ -375,7 +382,8 @@ internal fun TagsEditor(vm: MainViewModel, id: String) {
         if (keyword.isNotBlank()) vm.setTags(id, vm.tagsOf(id).withKeyword(keyword))
         keyword = ""
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Settings › Show Rating Controls (iOS 27).
+    if (vm.settings.showRatings) Row(verticalAlignment = Alignment.CenterVertically) {
         for (i in 1..5) {
             val on = i <= tags.rating
             Icon(

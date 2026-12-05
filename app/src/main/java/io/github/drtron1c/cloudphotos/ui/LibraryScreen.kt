@@ -41,6 +41,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -58,7 +60,10 @@ import io.github.drtron1c.cloudphotos.photos.MediaList
 
 /** iOS 26's Library views (iOS 18 dropped Days: a month opens in All, at that month). */
 private val VIEWS = listOf("years" to "Years", "months" to "Months", "all" to "All")
-private val FILTERS = listOf("all" to "All Items", "favourites" to "Favourites", "edited" to "Edited", "photos" to "Photos", "videos" to "Videos")
+private val FILTERS = listOf(
+    "all" to "All Items", "favourites" to "Favourites", "edited" to "Edited", "photos" to "Photos", "videos" to "Videos",
+    "notinalbum" to "Not in an Album",
+)
 private val SORTS = listOf("added" to "Recently Added", "captured" to "Date Captured")
 
 @Composable
@@ -87,27 +92,51 @@ fun LibraryTab(vm: MainViewModel, onUploadClick: () -> Unit) {
 @Composable
 private fun FilterPill(vm: MainViewModel) {
     var open by remember { mutableStateOf(false) }
-    val current = vm.settings.libraryFilter
+    val keys = vm.libraryFilters()
     val sort = vm.settings.librarySort
-    // Sort and filter in one menu, as on iPhone (the ↑↓ button).
+    fun set(k: Set<String>) { vm.settings.libraryFilter = if (k.isEmpty()) "all" else k.sorted().joinToString(",") }
+    // Sort, filter and view options in one menu, as on iPhone (the ↑↓ button). Filters combine.
     Box {
-        Pill(icon = Icons.Outlined.FilterList, onClick = { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text("Sort", color = LocalPalette.current.secondaryLabel, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
-            for ((key, title) in SORTS) {
-                DropdownMenuItem(
-                    text = { Text(if (key == sort) "✓  $title" else "     $title") },
-                    onClick = { open = false; vm.settings.librarySort = key },
-                )
-            }
-            androidx.compose.material3.HorizontalDivider(color = LocalPalette.current.separator)
-            Text("Filter", color = LocalPalette.current.secondaryLabel, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
+        Pill(
+            icon = Icons.Outlined.FilterList,
+            modifier = Modifier.semantics { contentDescription = "Sort and Filter" },
+            onClick = { open = true },
+        )
+        IosMenu(expanded = open, onDismiss = { open = false }) {
+            IosMenuHeader("Sort By")
+            for ((key, title) in SORTS) IosMenuItem(title, checked = key == sort) { open = false; vm.settings.librarySort = key }
+            IosMenuGap()
+            IosMenuHeader("Filter")
+            IosMenuItem("All Items", checked = keys.isEmpty()) { open = false; set(emptySet()) }
             for ((key, title) in FILTERS) {
-                DropdownMenuItem(
-                    text = { Text(if (key == current) "✓  $title" else "     $title") },
-                    onClick = { open = false; vm.settings.libraryFilter = key },
-                )
+                if (key == "all") continue
+                IosMenuItem(title, checked = key in keys) {
+                    open = false
+                    val k = keys.toMutableSet()
+                    if (key in k) k.remove(key) else {
+                        k.add(key)
+                        // Photos and Videos are one or the other.
+                        if (key == "photos") k.remove("videos")
+                        if (key == "videos") k.remove("photos")
+                    }
+                    set(k)
+                }
             }
+            if (vm.settings.showRatings) {
+                val stars = keys.firstOrNull { it.startsWith("rating:") }?.substringAfter(':')?.toIntOrNull() ?: 0
+                for (n in 1..5) {
+                    IosMenuItem(if (n == 5) "★★★★★" else "★".repeat(n) + " & Up", checked = stars == n) {
+                        open = false
+                        val k = keys.filterNot { it.startsWith("rating:") }.toMutableSet()
+                        if (stars != n) k.add("rating:$n")
+                        set(k)
+                    }
+                }
+            }
+            IosMenuGap()
+            IosMenuHeader("View Options")
+            IosMenuItem("Screenshots", checked = vm.settings.showScreenshots) { open = false; vm.settings.showScreenshots = !vm.settings.showScreenshots }
+            IosMenuItem("Aspect Ratio Grid", checked = vm.settings.aspectGrid) { open = false; vm.settings.aspectGrid = !vm.settings.aspectGrid }
         }
     }
 }
@@ -115,18 +144,29 @@ private fun FilterPill(vm: MainViewModel) {
 @Composable
 private fun AllPhotosView(vm: MainViewModel, onUploadClick: () -> Unit) {
     val filter = vm.settings.libraryFilter
+    val keys = vm.libraryFilters()
     val byAdded = vm.settings.librarySort == "added" && !vm.offlineMode
+    val shots = vm.settings.showScreenshots
     val list: MediaList? = when {
-        byAdded -> remember(filter, vm.index.entries, vm.indexMatchesLibrary, vm.settings.newestOnTop) { vm.libraryByAdded(filter) }
-        filter == "all" || vm.offlineMode -> vm.list(AlbumSpec.LIBRARY)
-        else -> remember(filter, vm.index.entries, vm.indexMatchesLibrary, vm.settings.newestOnTop) { vm.filteredLibrary(filter) }
+        vm.offlineMode -> vm.list(AlbumSpec.LIBRARY)
+        else -> remember(filter, byAdded, shots, vm.index.entries, vm.indexMatchesLibrary, vm.settings.newestOnTop, vm.inAnyAlbum, vm.screenshotIds, vm.tagsVersion) {
+            vm.filteredLibrary(keys, byAdded)
+        }
     }
     if (list == null) {
-        IndexProgress(vm) { vm.settings.libraryFilter = "all"; vm.settings.librarySort = "captured" }
+        if (vm.indexMatchesLibrary && vm.filterLoading) {
+            Box(Modifier.fillMaxSize().background(LocalPalette.current.background), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Filtering…", color = LocalPalette.current.secondaryLabel, fontSize = 15.sp)
+                }
+            }
+        } else IndexProgress(vm) { vm.settings.libraryFilter = "all"; vm.settings.librarySort = "captured"; vm.settings.showScreenshots = true }
         return
     }
     // A month picked in Months opens here, at that month (as on iPhone).
-    val plain = filter == "all" && !byAdded
+    val plain = keys.isEmpty() && !byAdded && shots
     val jump = vm.pendingJump?.takeIf { it.first == "all" }?.second?.takeIf { plain }
     LaunchedEffect(vm.pendingJump) { if (vm.pendingJump?.first == "all") vm.pendingJump = null }
     PhotoGrid(

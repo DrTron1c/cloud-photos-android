@@ -50,6 +50,10 @@ object Keys {
     const val LIVE_EFFECTS = "live_effects"
     const val COPIED_EDITS = "copied_edits"
     const val EDIT_RECIPES = "edit_recipes"
+    const val SHOW_SCREENSHOTS = "show_screenshots"
+    const val UPLOAD_NOW_UNTIL = "upload_now_until"
+    const val SHOW_HIDDEN_ALBUM = "show_hidden_album"
+    const val SHOW_RATINGS = "show_rating_controls"
     const val COLLECTIONS_ORDER = "collections_order"
     const val COLLECTIONS_COLLAPSED = "collections_collapsed"
     const val COLLECTIONS_GRID = "collections_grid"
@@ -138,7 +142,14 @@ class AppSettings(private val prefs: SharedPreferences) {
     /** "all", "days", "months" or "years". */
     var libraryView by str(Keys.LIBRARY_VIEW, "all")
     /** "all", "favourites", "edited", "photos" or "videos". */
+    /** Library filters, comma-separated ("all", or any of favourites, edited, photos|videos, notinalbum, rating:N). */
     var libraryFilter by str(Keys.LIBRARY_FILTER, "all")
+    /** View Options › Screenshots: off leaves screenshots out of the Library grid (they stay in Screenshots). */
+    var showScreenshots by bool(Keys.SHOW_SCREENSHOTS, true)
+    /** Settings › Show Hidden Album (as on iPhone): off takes Hidden out of Collections and the sidebar. */
+    var showHiddenAlbum by bool(Keys.SHOW_HIDDEN_ALBUM, true)
+    /** Settings › Show Rating Controls (iOS 27): the stars in Info and the rating filter. */
+    var showRatings by bool(Keys.SHOW_RATINGS, true)
     /** "captured" (Date Captured, as iPhone's default) or "added" (Recently Added). */
     var librarySort by str(Keys.LIBRARY_SORT, "captured")
     /** Pinned Collections at the top of Collections, in order (as on iPhone; Modify changes them). */

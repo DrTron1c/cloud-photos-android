@@ -174,7 +174,7 @@ fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
         out += Pin("person:${pp.person.id}", pp.person.displayName, "people", face = pp.coverAsset to pp.coverBox) { vm.open(Route.Person(pp.person.id)) }
     }
     // Never a cover picture for these two, locked or not.
-    out += spec("hidden", AlbumSpec.HIDDEN, locked = vm.settings.lockPrivateAlbums, cover = false)
+    if (vm.settings.showHiddenAlbum) out += spec("hidden", AlbumSpec.HIDDEN, locked = vm.settings.lockPrivateAlbums, cover = false)
     out += spec("deleted", AlbumSpec.RECENTLY_DELETED, locked = vm.settings.lockPrivateAlbums, cover = false)
     return out
 }
@@ -183,7 +183,7 @@ fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
 const val DEFAULT_PINS = "favourites,recent_saved,places,videos,screenshots"
 
 fun pinnedKeys(vm: MainViewModel): List<String> =
-    vm.settings.pinnedCollections.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    vm.settings.pinnedCollections.split(',').map { it.trim() }.filter { it.isNotEmpty() && (it != "hidden" || vm.settings.showHiddenAlbum) }.distinct()
 
 /**
  * Pinned: square tiles that scroll sideways. Edit (to the right of the heading) adds, removes and
@@ -197,7 +197,7 @@ fun PinnedCollections(vm: MainViewModel, activity: FragmentActivity?, tile: Dp, 
     var modifying by remember { mutableStateOf(false) }
     // Live from Settings, so pinning from anywhere (touch and hold a collection) shows up at once.
     val keys = pinnedKeys(vm)
-    val options = remember(vm.userAlbums, vm.sharedAlbums, vm.people, vm.utilities, vm.settings.recentlyViewedEnabled, vm.settings.lockPrivateAlbums) {
+    val options = remember(vm.userAlbums, vm.sharedAlbums, vm.people, vm.utilities, vm.settings.recentlyViewedEnabled, vm.settings.lockPrivateAlbums, vm.settings.showHiddenAlbum) {
         pinOptions(vm, activity)
     }
     val byKey = options.associateBy { it.key }

@@ -1,5 +1,17 @@
 # Cloud Photos change log
 
+## Build 31 · Touch and hold, filters that combine, Duplicate and Merge
+- **Touch and hold a thumbnail** — the photo comes up larger with its menu (Copy, Share…, Favourite, Show in All Photos, Add to Album, Duplicate, Hide, Delete), as on iPhone; tap the photo to open it, keep moving to drag it into another app. To select, tap Select first (then swipe, or hold and drag).
+- **Pinch to close** — pinch in on a photo and it shrinks with your fingers, the album showing behind; let go small and it drops back into its thumbnail.
+- **Duplicate** — in the viewer's •••, a thumbnail's menu and the selection menu. Live Photos are copied as still photos; never offered for Hidden items.
+- **Filters combine** — Favourites, Edited, Photos or Videos, Not in an Album and a star rating together; View Options › Screenshots and Aspect Ratio Grid in the same menu.
+- **QR codes and links in photos** — a QR code in a photo gets a button to open it; links, email addresses and phone numbers in a photo's text are offered too. Read on the device.
+- **Paused videos** — touch and hold a paused frame to lift its subject or select its text.
+- **Drag a lifted subject** into another app.
+- **Recently Deleted** — Delete (for good) and Recover, or Delete All / Recover All with nothing picked. Each asks first.
+- **Merge duplicates** — in Duplicates, select and Merge: one copy stays with the others' favourite, caption, rating, keywords and albums; the rest go to Recently Deleted.
+- **More** — Slideshow from a selection; tap a face in Info to see that person; Settings › Show Hidden Album and Show Rating Controls; Upload Right Away (today only) for new photos.
+
 ## Build 30 · Lift subjects, bursts, and the last iOS 26 touches
 - **Lift a subject** — touch and hold the subject of a photo and it lifts off the background, glowing; Copy, Share… or Save the cut-out. It's worked out entirely on this device (a one-time 44 MB model, BRIA's RMBG-1.4, from Hugging Face) — photos are never sent anywhere, and nothing about Hidden or Recently Deleted photos is looked at ahead of time or kept.
 - **Pull down to close** — the photo follows your finger and shrinks as it comes down, with the album showing behind; let go and it drops back into its thumbnail (or springs back if you change your mind).

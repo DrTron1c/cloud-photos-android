@@ -245,6 +245,13 @@ internal fun IosMenuItem(
     }
 }
 
+/** A small grey heading over a group in an iOS 26 menu ("Sort By", "Filter"…). */
+@Composable
+internal fun IosMenuHeader(title: String) {
+    val p = LocalPalette.current
+    Text(title, color = p.secondaryLabel, fontSize = 13.sp, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 2.dp))
+}
+
 /** The line between groups in an iOS 26 menu. */
 @Composable
 internal fun IosMenuGap() {
@@ -257,7 +264,7 @@ internal fun IosMenuGap() {
  * action in red; there's no Cancel — tap anywhere else.
  */
 @Composable
-internal fun IosConfirm(expanded: Boolean, onDismiss: () -> Unit, message: String, action: String, onConfirm: () -> Unit) {
+internal fun IosConfirm(expanded: Boolean, onDismiss: () -> Unit, message: String, action: String, destructive: Boolean = true, onConfirm: () -> Unit) {
     val p = LocalPalette.current
     IosMenu(expanded = expanded, onDismiss = onDismiss, minWidth = 270.dp) {
         Text(
@@ -269,7 +276,7 @@ internal fun IosConfirm(expanded: Boolean, onDismiss: () -> Unit, message: Strin
             Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable { onDismiss(); onConfirm() },
             contentAlignment = Alignment.Center,
         ) {
-            Text(action, color = p.destructive, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Text(action, color = if (destructive) p.destructive else p.accent, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

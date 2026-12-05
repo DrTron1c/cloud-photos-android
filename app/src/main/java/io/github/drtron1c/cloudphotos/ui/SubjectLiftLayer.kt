@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +49,7 @@ internal fun SubjectLiftLayer(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onSave: () -> Unit,
+    onDragOut: () -> Boolean = { false },
 ) {
     val haptics = LocalHapticFeedback.current
     val rise = remember(lifted) { Animatable(0f) }
@@ -98,6 +100,10 @@ internal fun SubjectLiftLayer(
                             )
                         }
                     }
+                }
+                // Drag it out of the photo, into another app.
+                .pointerInput(lifted) {
+                    detectDragGestures(onDragStart = { if (onDragOut()) onDismiss() }) { change, _ -> change.consume() }
                 }
                 .semantics { contentDescription = "Lifted subject" },
         ) {

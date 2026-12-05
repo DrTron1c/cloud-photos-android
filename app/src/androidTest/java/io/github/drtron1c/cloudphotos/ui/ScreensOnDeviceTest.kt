@@ -218,13 +218,16 @@ class ScreensOnDeviceTest {
         val shown = dates.size - 4
         // The 3rd oldest is the cover of a burst of five.
         val burstCover = dates.size - 3
+        // The 2nd oldest has a QR code in it (a menu's link).
+        val qrPhoto = dates.size - 2
         val assets = dates.mapIndexed { i, t ->
             val tall = rnd.nextInt(3) == 0
             val pic = picture(rnd, if (tall) 900 else 1200, if (tall) 1200 else 900)
+            if (i == qrPhoto) drawQr(pic, "https://example.com/menu")
             val thumb = save(pic, File(dir, "t$i.jpg"), 360)
             val full = save(pic, File(dir, "f$i.jpg"), 1200)
             pic.recycle()
-            val video = i % 13 == 5 && i != burstCover
+            val video = i % 13 == 5 && i != burstCover && i != qrPhoto
             if (!video) addCameraDetails(File(dir, "f$i.jpg"))
             val place = if (i == shown || i % 5 == 0) places[i % places.size] else null
             Asset(
@@ -258,6 +261,38 @@ class ScreensOnDeviceTest {
             UserAlbum("sample-album-$k", name) to assets.filterIndexed { i, _ -> (i + k) % (3 + k) == 0 }
         }
         return SampleLibrary(ctx, assets, albums, shots)
+    }
+
+    /** A QR code for [text], printed in the middle of [pic] on a white card. */
+    private fun drawQr(pic: Bitmap, text: String) {
+        val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0)
+        val cell = minOf(pic.width, pic.height) / 2 / (m.width + 8)
+        val side = (m.width + 8) * cell
+        val x0 = (pic.width - side) / 2
+        val y0 = (pic.height - side) / 2
+        val c = android.graphics.Canvas(pic)
+        val paint = android.graphics.Paint()
+        paint.color = android.graphics.Color.WHITE
+        c.drawRect(x0.toFloat(), y0.toFloat(), (x0 + side).toFloat(), (y0 + side).toFloat(), paint)
+        paint.color = android.graphics.Color.BLACK
+        for (y in 0 until m.height) for (x in 0 until m.width) if (m[x, y]) {
+            val l = x0 + (x + 4) * cell
+            val t = y0 + (y + 4) * cell
+            c.drawRect(l.toFloat(), t.toFloat(), (l + cell).toFloat(), (t + cell).toFloat(), paint)
+        }
+    }
+
+    /** Two fingers on the screen at once (a pinch), straight from the test. */
+    private fun touch2(action: Int, a: android.graphics.PointF, b: android.graphics.PointF?, downAt: Long) {
+        val n = if (b == null) 1 else 2
+        val props = Array(n) { i -> android.view.MotionEvent.PointerProperties().apply { id = i; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER } }
+        val coords = Array(n) { i -> android.view.MotionEvent.PointerCoords().apply { val pt = if (i == 0) a else b!!; x = pt.x; y = pt.y; pressure = 1f; size = 1f } }
+        val e = android.view.MotionEvent.obtain(
+            downAt, android.os.SystemClock.uptimeMillis(), action, n, props, coords, 0, 0, 1f, 1f, 0, 0,
+            android.view.InputDevice.SOURCE_TOUCHSCREEN, 0,
+        )
+        instr.uiAutomation.injectInputEvent(e, true)
+        e.recycle()
     }
 
     private fun shot(name: String, waitMs: Long = 2500) {
@@ -316,6 +351,19 @@ class ScreensOnDeviceTest {
         for (mode in listOf("light", "dark")) {
             ui { s.themeMode = mode; s.libraryView = "all"; vm.goHome(Tab.Library) }
             shot("library-all-$mode", 4000)
+            if (mode == "light") {
+                val dm0 = ctx.resources.displayMetrics
+                // Touch and hold a thumbnail: it comes up with its menu (iPhone's preview).
+                sh("input swipe ${dm0.widthPixels / 2} ${dm0.heightPixels / 2} ${dm0.widthPixels / 2} ${dm0.heightPixels / 2} 900")
+                shot("library-peek", 1500)
+                sh("input keyevent 4")
+                Thread.sleep(800)
+                // Sort, filter (they combine) and view options.
+                tapDesc("Sort and Filter", dm0.widthPixels - (120 * dm0.density).toInt(), (60 * dm0.density).toInt())
+                shot("library-filter-menu", 1500)
+                sh("input keyevent 4")
+                Thread.sleep(800)
+            }
             ui { s.libraryView = "months" }
             shot("library-months-$mode")
             ui { s.libraryView = "years" }
@@ -386,6 +434,25 @@ class ScreensOnDeviceTest {
                 Thread.sleep(400)
                 touch(android.view.MotionEvent.ACTION_UP, cx, cy, t0)
                 Thread.sleep(1500)
+                // Pinch in: the photo shrinks with your fingers, the album showing behind; spread back, it stays.
+                val t1 = android.os.SystemClock.uptimeMillis()
+                val half = 220 * d
+                fun fingers(k: Float) = android.graphics.PointF(cx - half * k, cy - half * k) to android.graphics.PointF(cx + half * k, cy + half * k)
+                touch2(android.view.MotionEvent.ACTION_DOWN, fingers(1f).first, null, t1)
+                Thread.sleep(16)
+                touch2(android.view.MotionEvent.ACTION_POINTER_DOWN or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), fingers(1f).first, fingers(1f).second, t1)
+                for (k in 1..12) { Thread.sleep(16); val f = fingers(1f - k * 0.04f); touch2(android.view.MotionEvent.ACTION_MOVE, f.first, f.second, t1) }
+                shot("viewer-pinch", 600)
+                for (k in 11 downTo 0) { Thread.sleep(16); val f = fingers(1f - k * 0.04f); touch2(android.view.MotionEvent.ACTION_MOVE, f.first, f.second, t1) }
+                Thread.sleep(300)
+                touch2(android.view.MotionEvent.ACTION_POINTER_UP or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), fingers(1f).first, fingers(1f).second, t1)
+                touch2(android.view.MotionEvent.ACTION_UP, fingers(1f).first, null, t1)
+                Thread.sleep(1500)
+                // A photo with a QR code: the button to open its link.
+                ui { vm.back(); vm.open(Route.Viewer(key, 1)) }
+                shot("viewer-qr", 4000)
+                ui { vm.back(); vm.open(Route.Viewer(key, 3)) }
+                Thread.sleep(2500)
                 // A burst: "Burst (5 Photos)" and Select…, to pick the keepers.
                 ui { vm.back(); vm.open(Route.Viewer(key, 2)) }
                 shot("viewer-burst", 3500)

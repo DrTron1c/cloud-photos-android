@@ -73,6 +73,8 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.IosShare
@@ -287,6 +289,8 @@ fun ViewerScreen(
     var pulling by remember { mutableStateOf(false) }
     var pulledAway by remember { mutableStateOf(false) }
     var pullJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Pinch in (not zoomed): the photo shrinks with your fingers; let go small and it closes, like iPhone.
+    var pinch by remember { mutableFloatStateOf(1f) }
 
     fun animateInfo(open: Boolean, velocity: Float = 0f) {
         infoTarget = open
@@ -463,7 +467,7 @@ fun ViewerScreen(
     DisposableEffect(Unit) { onDispose { HeroState.hidden = null } }
     val showChrome = chrome && !vm.inPip && settled
     val baseBg by animateColorAsState(if (showChrome) p.background else Color.Black, label = "viewerBg")
-    val dragging by remember { derivedStateOf { pulling || pulledAway || pull != androidx.compose.ui.geometry.Offset.Zero } }
+    val dragging by remember { derivedStateOf { pulling || pulledAway || pull != androidx.compose.ui.geometry.Offset.Zero || pinch != 1f } }
 
     // The photo is the backdrop for the glass bars.
     val viewerGlass = if (LocalGlassEnabled.current) rememberGlassBackdrop() else null
@@ -475,7 +479,7 @@ fun ViewerScreen(
         Modifier
             .fillMaxSize()
             .onGloballyPositioned { viewerBox = it.boundsInRoot() }
-            .drawBehind { drawRect(baseBg.copy(alpha = pullFade(pull.y, size.height) * (if (heroOn) motion!!.progress.value else 1f))) },
+            .drawBehind { drawRect(baseBg.copy(alpha = pullFade(pull.y, size.height) * pinchFade(pinch) * (if (heroOn) motion!!.progress.value else 1f))) },
     ) {
         // iPad (and any wide, tall window): the actions sit top right, as in iPadOS; iPhone: along the bottom.
         val regular = maxWidth >= 700.dp && maxHeight >= 500.dp
@@ -497,14 +501,75 @@ fun ViewerScreen(
                     var total = androidx.compose.ui.geometry.Offset.Zero
                     var claimed = false
                     var pullMode = false
+                    var pinchMode = false
+                    var pinchA: androidx.compose.ui.input.pointer.PointerId? = null
+                    var pinchB: androidx.compose.ui.input.pointer.PointerId? = null
+                    var pinchD0 = 0f
+                    var pinchC0 = androidx.compose.ui.geometry.Offset.Zero
                     var movedEarly = false
                     var settled = false
                     val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                     tracker.addPosition(down.uptimeMillis, down.position)
+                    fun springBack() {
+                        pulling = false
+                        val fromP = pull
+                        val fromK = pinch
+                        pullJob = scope.launch {
+                            androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f)) { k, _ ->
+                                pull = fromP * k
+                                pinch = 1f + (fromK - 1f) * k
+                            }
+                        }
+                    }
                     try {
                         while (true) {
                             val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                            if (!claimed && ev.changes.count { it.pressed } > 1) break
+                            if (pinchMode) {
+                                val pa = ev.changes.firstOrNull { it.id == pinchA }
+                                val pb = ev.changes.firstOrNull { it.id == pinchB }
+                                if (pa == null || pb == null || !pa.pressed || !pb.pressed) {
+                                    settled = true
+                                    val away = pinch < PINCH_CLOSE
+                                    android.util.Log.i("VIEWER", "pinch let go at %.2f: %s".format(pinch, if (away) "close" else "stay"))
+                                    if (away) { pulling = false; pulledAway = true; close() } else springBack()
+                                    ev.changes.forEach { it.consume() }
+                                    break
+                                }
+                                ev.changes.forEach { it.consume() }
+                                pinch = pinchFollow((pa.position - pb.position).getDistance() / pinchD0)
+                                pull = (pa.position + pb.position) / 2f - pinchC0
+                                continue
+                            }
+                            val pressedNow = ev.changes.filter { it.pressed }
+                            if (!claimed && pressedNow.size > 1) {
+                                // Two fingers: pinching in closes (not zoomed in); pinching out zooms, as before.
+                                if (zoomedIn || infoT > 0.01f || pulledAway || pressedNow.size > 2) break
+                                if (pinchA == null) {
+                                    pinchA = pressedNow[0].id
+                                    pinchB = pressedNow[1].id
+                                    pinchD0 = (pressedNow[0].position - pressedNow[1].position).getDistance().coerceAtLeast(1f)
+                                    pinchC0 = (pressedNow[0].position + pressedNow[1].position) / 2f
+                                    continue
+                                }
+                                val pa = pressedNow.firstOrNull { it.id == pinchA } ?: break
+                                val pb = pressedNow.firstOrNull { it.id == pinchB } ?: break
+                                val dist = (pa.position - pb.position).getDistance()
+                                if (pinchD0 - dist > slop * 0.8f) {
+                                    claimed = true
+                                    pinchMode = true
+                                    pullJob?.cancel()
+                                    pulling = true
+                                    pullFrom = androidx.compose.ui.graphics.TransformOrigin(
+                                        pinchC0.x / size.width.coerceAtLeast(1), pinchC0.y / size.height.coerceAtLeast(1),
+                                    )
+                                    vm.lastViewed = list.key to pager.currentPage
+                                    android.util.Log.i("VIEWER", "pinch in to close")
+                                    ev.changes.forEach { it.consume() }
+                                    continue
+                                }
+                                if (dist - pinchD0 > slop) break
+                                continue
+                            }
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                             if (!ch.pressed) {
                                 if (claimed && pullMode) {
@@ -515,13 +580,7 @@ fun ViewerScreen(
                                     pulling = false
                                     val away = (pull.y > 64.dp.toPx() && v.y > -200f) || v.y > 1000f
                                     android.util.Log.i("VIEWER", "pull let go at %.0f px, %.0f px/s: %s".format(pull.y, v.y, if (away) "close" else "stay"))
-                                    if (away) { pulledAway = true; close() }
-                                    else {
-                                        val from = pull
-                                        pullJob = scope.launch {
-                                            androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f)) { k, _ -> pull = from * k }
-                                        }
-                                    }
+                                    if (away) { pulledAway = true; close() } else springBack()
                                 } else if (claimed) {
                                     // The lift can carry the last bit of movement too.
                                     infoT = (infoT - (ch.position.y - ch.previousPosition.y) / panelPxNow).coerceIn(0f, 1f)
@@ -575,15 +634,9 @@ fun ViewerScreen(
                             }
                         }
                     } finally {
-                        if (claimed && pullMode && !settled) {
-                            pulling = false
-                            val from = pull
-                            pullJob = scope.launch {
-                                androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f)) { k, _ -> pull = from * k }
-                            }
-                        }
+                        if (claimed && (pullMode || pinchMode) && !settled) springBack()
                         // However the gesture ended (even cut short), the panel never stays half way.
-                        if (claimed && !pullMode && !settled) {
+                        if (claimed && !pullMode && !pinchMode && !settled) {
                             android.util.Log.i("VIEWER", "info swipe cut short at %.2f".format(infoT))
                             settleInfo(0f, panelPxNow)
                         }
@@ -631,9 +684,10 @@ fun ViewerScreen(
                     // Pulled: shrinks about your finger as it comes down (and, closing, eases back
                     // into the move to its thumbnail).
                     val o = pull
-                    if (o == androidx.compose.ui.geometry.Offset.Zero) return@graphicsLayer
+                    val pz = pinch
+                    if (o == androidx.compose.ui.geometry.Offset.Zero && pz == 1f) return@graphicsLayer
                     val pr = if (heroOn) motion!!.progress.value else 1f
-                    val k = 1f + (pullScale(o.y, size.height) - 1f) * pr
+                    val k = 1f + (pullScale(o.y, size.height) * pz - 1f) * pr
                     transformOrigin = pullFrom
                     scaleX = k; scaleY = k
                     translationX = o.x * pr
@@ -699,10 +753,12 @@ fun ViewerScreen(
                         onZoomIn = { chrome = false },
                         onZoomChange = { if (pager.currentPage == page) zoomedIn = it },
                         lifted = lifted?.takeIf { it.assetId == asset.id && pager.currentPage == page },
+                        scanQr = pager.settledPage == page && !covered && !isPrivate(asset) && spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted,
                         onLiftDismiss = { lifted = null },
                         onLiftCopy = { l -> vm.copyLifted(l) },
                         onLiftShare = { l -> vm.shareLifted(l) { context.startActivity(it) } },
                         onLiftSave = { l -> vm.saveLifted(l) },
+                        onLiftDrag = { l -> vm.startDragSubject(view, l) },
                         onLongPress = { point ->
                             // Not on text. Side by side with another app: drag the photo into it.
                             // A Live Photo plays; otherwise the subject you're on lifts off the photo,
@@ -884,6 +940,12 @@ fun ViewerScreen(
                 val video = a.isVideo
                 val photo = !a.isVideo && !a.isGif
                 IosMenuItem("Copy", Icons.Outlined.ContentCopy) { menu = false; vm.copyToClipboard(a) }
+                // Never for Hidden or Recently Deleted: the copy would turn up in the library.
+                if (editable && !isPrivate(a) && spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted &&
+                    io.github.drtron1c.cloudphotos.photos.Uniquify.supports(a.currentFilename)
+                ) {
+                    IosMenuItem(if (a.isLive) "Duplicate as Still Photo" else "Duplicate", Icons.Outlined.LibraryAdd) { menu = false; vm.duplicate(listOf(a)) }
+                }
                 if (editable && spec.kind != AlbumKind.Deleted) {
                     val hidden = spec.kind == AlbumKind.Hidden || a.isHidden
                     IosMenuItem(if (hidden) "Unhide" else "Hide", if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff) {
@@ -1232,6 +1294,8 @@ private fun PhotoPage(
     onLiftCopy: (MainViewModel.Lifted) -> Unit,
     onLiftShare: (MainViewModel.Lifted) -> Unit,
     onLiftSave: (MainViewModel.Lifted) -> Unit,
+    onLiftDrag: (MainViewModel.Lifted) -> Boolean,
+    scanQr: Boolean,
     onLongPress: (androidx.compose.ui.geometry.Offset?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1343,6 +1407,7 @@ private fun PhotoPage(
                     onCopy = { onLiftCopy(lifted) },
                     onShare = { onLiftShare(lifted) },
                     onSave = { onLiftSave(lifted) },
+                    onDragOut = { onLiftDrag(lifted) },
                 )
             }
             if (map != null && textState.active) {
@@ -1357,7 +1422,26 @@ private fun PhotoPage(
                         val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, t)
                         context.startActivity(android.content.Intent.createChooser(send, null))
                     },
+                    onAction = { f -> openDetected(context, vm, f) },
                 )
+            }
+        }
+        // A QR code in the photo: a button to open what it says, as on iPhone (read on this device).
+        val qr by androidx.compose.runtime.produceState<String?>(null, asset.id, scanQr) {
+            value = null
+            if (!scanQr) return@produceState
+            kotlinx.coroutines.delay(600)
+            value = vm.qrIn(asset)
+        }
+        val qrText = qr
+        AnimatedVisibility(
+            visible = qrText != null && chrome,
+            enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.7f),
+            exit = fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.7f),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = if (map != null) 62.dp else 14.dp, bottom = controlsBottom + 14.dp),
+        ) {
+            if (qrText != null) QrChip(qrText) { f ->
+                if (f != null) openDetected(context, vm, f) else vm.copyText(qrText)
             }
         }
         // The Live Text button, when the photo has text (like iPhone).
@@ -1616,6 +1700,21 @@ private fun VideoPage(
             val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MAX_ZOOM))
             HideBarsWhenZoomed(zoom, onZoomIn)
             var texture by remember(asset.id) { mutableStateOf<TextureView?>(null) }
+            // Paused: touch and hold the frame to lift its subject, or to read its text (iOS 17+).
+            var frameLift by remember(asset.id) { mutableStateOf<MainViewModel.Lifted?>(null) }
+            var frameText by remember(asset.id) { mutableStateOf<io.github.drtron1c.cloudphotos.ai.LiveTextMap?>(null) }
+            val frameTextState = remember(asset.id) { LiveTextState() }
+            val hostView = androidx.compose.ui.platform.LocalView.current
+            val frameHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+            DisposableEffect(player) {
+                val l = object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (isPlaying) { frameLift = null; frameText = null; frameTextState.clear() }
+                    }
+                }
+                player.addListener(l)
+                onDispose { player.removeListener(l) }
+            }
             // What the ••• menu needs (speed, picture in picture, save frame) while this is on screen.
             val handle = remember(player) {
                 VideoHandle(asset.id, player, frames) { toLibrary ->
@@ -1632,10 +1731,61 @@ private fun VideoPage(
                 player = player,
                 zoom = zoom,
                 fallback = videoSize,
-                onTap = onTap,
+                onTap = {
+                    if (frameText != null || frameLift != null) { frameText = null; frameLift = null; frameTextState.clear() } else onTap()
+                },
                 onShape = { videoSize = it },
                 onTexture = { texture = it },
+                onLongPress = if (gif) null else ({ pos ->
+                    val bmp = if (player.isPlaying) null else texture?.bitmap
+                    val b = zoom.transformedContentBounds
+                    if (bmp != null && b.width > 0f && b.height > 0f) {
+                        val n = androidx.compose.ui.geometry.Offset((pos.x - b.left) / b.width, (pos.y - b.top) / b.height)
+                        if (n.x in 0f..1f && n.y in 0f..1f) {
+                            vm.liftFromFrame(asset, bmp, n) { l ->
+                                if (l != null) frameLift = l
+                                else vm.readFrameText(bmp) { layout ->
+                                    if (layout != null && layout.lines.isNotEmpty()) {
+                                        val m = io.github.drtron1c.cloudphotos.ai.LiveTextMap(layout)
+                                        frameText = m
+                                        frameHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        val w = m.wordAt(n.x, n.y)
+                                        if (w != null) frameTextState.selection = w else frameTextState.showAll = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }),
             )
+            val overlayTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
+            frameText?.let { m ->
+                LiveTextLayer(
+                    map = m,
+                    state = frameTextState,
+                    bounds = { zoom.transformedContentBounds },
+                    top = overlayTop,
+                    onCopy = { t -> vm.copyText(t) },
+                    onShare = { t ->
+                        vm.expectingExternal = true
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, t)
+                        context.startActivity(android.content.Intent.createChooser(send, null))
+                    },
+                    onAction = { f -> openDetected(context, vm, f) },
+                )
+            }
+            frameLift?.let { l ->
+                SubjectLiftLayer(
+                    lifted = l,
+                    bounds = { zoom.transformedContentBounds },
+                    top = overlayTop,
+                    onDismiss = { frameLift = null },
+                    onCopy = { vm.copyLifted(l) },
+                    onShare = { vm.shareLifted(l) { context.startActivity(it) } },
+                    onSave = { vm.saveLifted(l) },
+                    onDragOut = { vm.startDragSubject(hostView, l) },
+                )
+            }
             when {
                 // The strip of frames (Settings › Video scrubber), with its own buttons.
                 framesMode -> VideoControls(
@@ -1873,4 +2023,47 @@ internal fun heroAspect(a: Asset): Float {
     fun r(v: io.github.drtron1c.cloudphotos.photos.Version?) = v?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height }
     val still = if (a.isVideo) r(a.stillFor(a.playbackVideo)) else r(a.edited) ?: r(a.medium) ?: r(a.thumb)
     return still ?: if (a.width > 0 && a.height > 0) a.width.toFloat() / a.height else 0f
+}
+
+/** A link, email address or phone number from a photo's text (or a QR code): opened in its app. */
+internal fun openDetected(context: android.content.Context, vm: MainViewModel, f: DataDetectors.Found) {
+    val intent = when (f.kind) {
+        DataDetectors.Kind.Link -> android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(f.value))
+        DataDetectors.Kind.Email -> android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:" + f.value))
+        DataDetectors.Kind.Phone -> android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + f.value))
+    }
+    vm.expectingExternal = true
+    try {
+        context.startActivity(intent)
+    } catch (e: android.content.ActivityNotFoundException) {
+        vm.expectingExternal = false
+        vm.toast("No app can open this")
+    }
+}
+
+/** The QR-code button: what the code holds (a link's site, an address, a number, or its text). */
+@Composable
+private fun QrChip(text: String, onClick: (DataDetectors.Found?) -> Unit) {
+    val found = remember(text) { DataDetectors.find(text).firstOrNull()?.takeIf { it.end - it.start >= text.trim().length - 2 } }
+    val label = when (found?.kind) {
+        DataDetectors.Kind.Link -> found.text.removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore('/')
+        DataDetectors.Kind.Email, DataDetectors.Kind.Phone -> found.text
+        null -> "Copy QR Code Text"
+    }
+    Row(
+        Modifier
+            .pressScale()
+            .shadow(6.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xCC1C1C1E))
+            .clickable(onClickLabel = label) { onClick(found) }
+            .height(40.dp)
+            .padding(horizontal = 12.dp)
+            .semantics { contentDescription = "QR code: $label" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.QrCode2, null, tint = Color(0xFFFFD60A), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+    }
 }

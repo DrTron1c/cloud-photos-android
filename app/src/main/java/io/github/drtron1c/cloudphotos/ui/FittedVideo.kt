@@ -50,6 +50,7 @@ internal fun FittedVideo(
     onTap: () -> Unit = {},
     onShape: (Size) -> Unit = {},
     onTexture: (TextureView) -> Unit = {},
+    onLongPress: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
 ) {
     // The real shape comes from the decoder (stored sizes can be sideways for phone videos).
     // Nothing is drawn until it's known, so the video never shows stretched or zoomed.
@@ -83,7 +84,7 @@ internal fun FittedVideo(
         zoom.setContentLocation(ZoomableContentLocation.scaledToFitAndCenterAligned(shown))
         if (known) runCatching { zoom.resetZoom() }
     }
-    Box(modifier.fillMaxSize().zoomable(zoom, onClick = { onTap() })) {
+    Box(modifier.fillMaxSize().zoomable(zoom, onClick = { onTap() }, onLongClick = onLongPress)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Laid out exactly at its fitted size. Zooming stays sharp: the GPU draws the video's own
             // full-resolution frames under the zoom, it never enlarges a screen-sized copy.

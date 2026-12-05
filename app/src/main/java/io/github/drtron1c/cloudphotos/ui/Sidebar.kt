@@ -122,9 +122,8 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
                         SideEntry("places", Icons.Outlined.Map, "Places", vm.stack.firstOrNull() == Route.Places, "places") { vm.goTo(Route.Places) },
                         albumItem(AlbumSpec.RECENTLY_SAVED),
                         SideEntry("similar", Icons.Outlined.PhotoFilter, "Similar Photos", vm.stack.firstOrNull() == Route.Similar, "similar") { vm.goTo(Route.Similar) },
-                        albumItem(AlbumSpec.HIDDEN),
-                        albumItem(AlbumSpec.RECENTLY_DELETED),
-                    ),
+                    ) + (if (vm.settings.showHiddenAlbum) listOf(albumItem(AlbumSpec.HIDDEN)) else emptyList()) +
+                        listOf(albumItem(AlbumSpec.RECENTLY_DELETED)),
                 )
                 val folded = vm.settings.sidebarCollapsed.split(',').filter { it.isNotEmpty() }.toSet()
                 for ((heading, entries) in groups) {

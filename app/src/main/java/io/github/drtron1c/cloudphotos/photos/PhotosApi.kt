@@ -401,9 +401,14 @@ open class PhotosApi(
     suspend fun setDeleted(asset: Asset, deleted: Boolean): Asset =
         asset.copy(changeTag = updateAsset(asset, flag("isDeleted", deleted)))
 
+    /** Deletes an item that's already in Recently Deleted for good (as "Delete" there does on iPhone). */
+    suspend fun expunge(asset: Asset): Asset =
+        asset.copy(changeTag = updateAsset(asset, flag("isExpunged", true)))
+
     // ---- upload (Apple's 2026 three-step flow) ----
 
-    suspend fun upload(file: File, fileName: String, lastModified: Long, zone: String = zoneName) {
+    /** Uploads [file] as a new photo or video. False if iCloud already has this exact file (so nothing was added). */
+    suspend fun upload(file: File, fileName: String, lastModified: Long, zone: String = zoneName): Boolean {
         val uploadRoot = state.photosUploadUrl
             ?: throw PhotosApiException("Uploading isn't available for this account on the web.")
         val clientUuid = UUID.randomUUID().toString()
@@ -456,6 +461,7 @@ open class PhotosApi(
             throw PhotosApiException(result?.optJSONObject("response")?.optString("errorMessage")?.ifEmpty { null }
                 ?: "iCloud couldn't add $fileName (status $status).")
         }
+        return status != 409
     }
 
     companion object {

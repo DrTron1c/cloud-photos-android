@@ -35,6 +35,16 @@ import java.util.concurrent.TimeUnit
 class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        val result = work()
+        // Upload Right Away (iOS 27's Sync Immediately): wait for the next new photo, until midnight.
+        val prefs = (applicationContext as CloudPhotosApp).graph.prefs
+        if (prefs.getBoolean(Keys.AUTO_UPLOAD, false) && prefs.getLong(Keys.UPLOAD_NOW_UNTIL, 0L) > System.currentTimeMillis()) {
+            scheduleInstant(applicationContext, prefs.getBoolean(Keys.AUTO_UPLOAD_WIFI, true), replace = false)
+        }
+        return result
+    }
+
+    private suspend fun work(): Result {
         val graph = (applicationContext as CloudPhotosApp).graph
         val prefs = graph.prefs
         if (!prefs.getBoolean(Keys.AUTO_UPLOAD, false)) return Result.success()
@@ -140,6 +150,28 @@ class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
     companion object {
         private const val PERIODIC = "auto-upload"
         private const val NOW = "auto-upload-now"
+        private const val INSTANT = "auto-upload-instant"
+
+        /**
+         * Upload Right Away: runs as soon as a new photo or video lands on the device (within a
+         * few seconds), on any battery level, instead of every 15 minutes or so.
+         */
+        fun scheduleInstant(context: Context, wifiOnly: Boolean, replace: Boolean = true) {
+            val c = Constraints.Builder()
+                .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
+                .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
+                .setTriggerContentUpdateDelay(java.time.Duration.ofSeconds(2))
+                .setTriggerContentMaxDelay(java.time.Duration.ofSeconds(10))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                INSTANT,
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<AutoUploadWorker>().setConstraints(c).build(),
+            )
+        }
+
+        fun cancelInstant(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(INSTANT)
 
         fun permissions(): Array<String> = if (Build.VERSION.SDK_INT >= 33) {
             arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
@@ -161,6 +193,7 @@ class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
             if (!enabled) {
                 wm.cancelUniqueWork(PERIODIC)
                 wm.cancelUniqueWork(NOW)
+                wm.cancelUniqueWork(INSTANT)
                 return
             }
             wm.enqueueUniquePeriodicWork(
