@@ -41,3 +41,13 @@ object SubjectPins {
     const val EXACT = true
     const val SHA = "a6648479275dfd0ede0f3a8abc20aa5c437b394681b05e5af6d268250aaf40f3"
 }
+
+object InpaintPins {
+    /** Picsart's MI-GAN (512, Places2) as an ONNX pipeline that crops, resizes and blends itself (MIT). */
+    const val REPO = "andraniksargsyan/migan"
+    const val REV = "1538c135034b8cfe7a8472f34d09c8a5a45b17a7"
+    const val FILE = "migan_pipeline_v2.onnx"
+    const val SIZE = 28_100_000L
+    const val EXACT = false
+    const val SHA = "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b"
+}

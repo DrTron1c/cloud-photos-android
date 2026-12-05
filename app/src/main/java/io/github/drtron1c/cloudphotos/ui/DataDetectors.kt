@@ -4,7 +4,7 @@ package io.github.drtron1c.cloudphotos.ui
  * Live Text's data detectors, as on iPhone: links, email addresses and phone numbers found in the
  * text of a photo, each with the action it offers. Plain text in, worked out on the device.
  */
-internal object DataDetectors {
+object DataDetectors {
     enum class Kind { Link, Email, Phone }
 
     /** One thing found: [value] is what the action uses (a full URL, an address, digits to dial). */

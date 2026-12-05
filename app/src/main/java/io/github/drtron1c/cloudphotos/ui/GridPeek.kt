@@ -85,6 +85,7 @@ internal fun GridPeek(vm: MainViewModel, list: MediaList, peek: Peek, onDismiss:
         val aspect = if (a.width > 0 && a.height > 0) a.width.toFloat() / a.height else 1f
         val previewMaxH = maxHeight * 0.52f
         val previewMaxW = minOf(maxWidth - 48.dp, 560.dp)
+        val menuMaxH = maxHeight * 0.4f
         Column(
             Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 40.dp)
                 .graphicsLayer {
@@ -113,7 +114,7 @@ internal fun GridPeek(vm: MainViewModel, list: MediaList, peek: Peek, onDismiss:
             }
             Spacer(Modifier.height(12.dp))
             GlassSurface(Modifier.width(260.dp), cornerRadius = 22.dp, elevation = 18.dp, frost = 0.86f, flat = p.card) {
-                Column(Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.4f).padding(vertical = 6.dp)) {
+                Column(Modifier.fillMaxWidth().heightIn(max = menuMaxH).padding(vertical = 6.dp)) {
                     val word = if (a.isVideo) "Video" else "Photo"
                     when (val q = asking) {
                         "hide", "delete", "forever" -> {
