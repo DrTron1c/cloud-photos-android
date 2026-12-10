@@ -192,6 +192,11 @@ class AppSettings(private val prefs: SharedPreferences) {
     var slideshowSeconds by int(Keys.SLIDE_SECONDS, 4)
     var slideshowKenBurns by bool(Keys.SLIDE_KEN_BURNS, true)
     var slideshowShuffle by bool(Keys.SLIDE_SHUFFLE, false)
+    /** "classic" (dissolve), "kenburns", "push", "origami" or "zoom". */
+    var slideshowTheme by str("slideshow_theme", if (prefs.getBoolean(Keys.SLIDE_KEN_BURNS, true)) "kenburns" else "classic")
+    /** Slideshow music: "none", a built-in style, or "custom" (your song from Memories). */
+    var slideshowMusic by str("slideshow_music", "none")
+    var slideshowRepeat by bool("slideshow_repeat", true)
 
     /** "random", "onthisday" or "favourites". */
     var widgetMode by str(Keys.WIDGET_MODE, "onthisday")
@@ -247,6 +252,21 @@ class AppSettings(private val prefs: SharedPreferences) {
     var splitViewer by bool(Keys.SPLIT_VIEWER, false)
     /** Share HEIC photos as JPEG ("Most Compatible"). */
     var shareCompatible by bool(Keys.SHARE_COMPATIBLE, false)
+    /** Share › Options (as on iPhone), kept as the defaults for every share. */
+    var shareLocation by bool("share_location", true)
+    var shareCaptions by bool("share_captions", true)
+    var shareAllData by bool("share_all_data", false)
+    /** "automatic", "current" or "compatible" (the old Most Compatible switch decides the first default). */
+    var shareFormat by str("share_format", if (prefs.getBoolean(Keys.SHARE_COMPATIBLE, false)) "automatic" else "current")
+
+    /** Memories you deleted, favourited, renamed or made (MemoryEdits), kept on this device. */
+    var memoryEdits by str("memory_edits", "")
+    /** What you imported from cameras and cards ("when|name|size" lines), for Collections › Imports. */
+    var imports by str("imports", "")
+    /** Settings › Show Featured Content: Featured Photos, Wallpaper Suggestions and featured widgets. */
+    var showFeatured by bool("show_featured", true)
+    /** Settings › Show Holiday Events in Memories. */
+    var showHolidays by bool("show_holidays", true)
 
     /** On-device AI: find faces and group them into People. */
     var aiPeople by bool(Keys.AI_PEOPLE, false)

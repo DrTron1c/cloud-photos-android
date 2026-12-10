@@ -601,6 +601,45 @@ class ScreensOnDeviceTest {
                 tapDesc("Video", (60 * d).toInt(), h - (40 * d).toInt())
                 shot("editor-video-turned", 4000)
                 ui { vm.back() }
+                Thread.sleep(1000)
+                // Batch 3 and 4 screens.
+                val one = listOfNotNull(lib[3])
+                ui { vm.shareOptionsFor = one }
+                shot("share-options", 1500)
+                ui { vm.shareOptionsFor = null; vm.shuffleAsk = emptyList() }
+                shot("photo-shuffle", 1500)
+                ui { vm.shuffleAsk = null; vm.open(Route.Import) }
+                shot("import", 1500)
+                ui { vm.back(); vm.open(Route.AllAlbums) }
+                Thread.sleep(1500)
+                sh("input tap ${w - (36 * d).toInt()} ${(60 * d).toInt()}")
+                shot("albums-new-menu", 1500)
+                sh("input keyevent 4")
+                Thread.sleep(800)
+                ui { vm.back(); vm.open(Route.Memories) }
+                shot("memories", 2500)
+                ui { vm.back(); vm.goHome(Tab.Search) }
+                Thread.sleep(1500)
+                // Ctrl+F's way into the search field.
+                ui { vm.focusSearch++ }
+                Thread.sleep(800)
+                sh("input text 2024")
+                sh("input keyevent 4")
+                shot("search-typing", 2500)
+                ui { vm.goHome(Tab.Library) }
+                Thread.sleep(800)
+                // A slideshow's Options (themes, music, repeat, speed, Save Video).
+                ui { vm.open(Route.Slideshow(key, 0)) }
+                Thread.sleep(3000)
+                sh("input tap ${w / 2} ${h / 2}")
+                Thread.sleep(800)
+                tapDesc("Options", w - (120 * d).toInt(), (60 * d).toInt())
+                shot("slideshow-options", 1500)
+                ui { vm.back() }
+                Thread.sleep(800)
+                ui { vm.stickersOpen = "" }
+                shot("stickers", 1200)
+                ui { vm.stickersOpen = null }
             }
             Thread.sleep(1000)
         }

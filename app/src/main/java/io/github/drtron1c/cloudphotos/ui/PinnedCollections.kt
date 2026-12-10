@@ -140,8 +140,9 @@ fun Pinnable(
     var menu by remember { mutableStateOf(false) }
     Box {
         Box(
-            if (pinKey == null) modifier.clickable(onClick = onClick)
-            else modifier.combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = if (isPinned(vm, pinKey)) "Unpin" else "Pin"),
+            if (pinKey == null) modifier.hoverHighlight().clickable(onClick = onClick)
+            else modifier.onSecondaryClick(pinKey) { menu = true }.hoverHighlight()
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = if (isPinned(vm, pinKey)) "Unpin" else "Pin"),
         ) { content() }
         if (pinKey != null) PinMenu(vm, pinKey, menu, onDismiss = { menu = false }, extra = extra)
     }
@@ -176,6 +177,7 @@ fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
     out += virtual("wallpapers", "Wallpaper Suggestions", "wallpaper") { vm.wallpaperList() }
     out += virtual("edited", "Recently Edited", "edited") { vm.recentlyEditedList() }
     if (vm.settings.recentlyViewedEnabled) out += virtual("viewed", "Recently Viewed", "viewed") { vm.recentlyViewedList() }
+    if (vm.settings.recentlyViewedEnabled) out += virtual("shared-recently", "Recently Shared", "shared") { vm.recentlySharedList() }
     out += virtual("duplicates", "Duplicates", "duplicates") { vm.duplicatesList() }
     out += virtual("onthisday", "On This Day", "onthisday") { vm.onThisDayList() }
     for (k in UTILITY_KINDS) {
@@ -183,6 +185,7 @@ fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
         out += virtual("util:$k", UTILITY_TITLES.getValue(k), UTILITY_ICONS.getValue(k)) { vm.utilityList(k) }
     }
     out += Pin("similar", "Similar Photos", "duplicates") { vm.open(Route.Similar) }
+    out += Pin("imports", "Imports", "import") { vm.importsList()?.let { vm.openList(it) } ?: vm.open(Route.Import) }
     for (a in vm.userAlbums) out += spec("album:${a.recordName}", AlbumSpec.user(a.recordName, a.title))
     for (sa in vm.sharedAlbums) AlbumSpec.shared(sa).let { out += spec(it.key, it) }
     for (pp in vm.people) {

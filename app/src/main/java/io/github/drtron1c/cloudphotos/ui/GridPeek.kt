@@ -26,6 +26,8 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Restore
@@ -150,6 +152,7 @@ internal fun GridPeek(vm: MainViewModel, list: MediaList, peek: Peek, onDismiss:
                             } else {
                                 IosMenuItem("Copy", Icons.Outlined.ContentCopy) { onDismiss(); vm.copyToClipboard(a) }
                                 IosMenuItem("Share…", Icons.Outlined.IosShare) { onDismiss(); vm.share(listOf(a)) { context.startActivity(it) } }
+                                IosMenuItem("Share Options…", Icons.Outlined.Tune) { onDismiss(); vm.shareOptionsFor = listOf(a) }
                                 if (editable) {
                                     IosMenuItem(if (a.isFavorite) "Unfavourite" else "Favourite", if (a.isFavorite) Icons.Outlined.FavoriteBorder else Icons.Filled.Favorite) {
                                         onDismiss(); vm.toggleFavorite(a)
@@ -157,6 +160,10 @@ internal fun GridPeek(vm: MainViewModel, list: MediaList, peek: Peek, onDismiss:
                                 }
                                 if (kind != AlbumKind.Library && kind != AlbumKind.Hidden && !a.isHidden) {
                                     IosMenuItem("Show in All Photos", Icons.Outlined.PhotoLibrary) { onDismiss(); vm.showInAllPhotos(a) }
+                                }
+                                // iPad: this photo in a window of its own (split screen or floating).
+                                if (kind != AlbumKind.Hidden && kind != AlbumKind.Deleted && !a.isHidden && contentWidthDp() >= 600) {
+                                    IosMenuItem("Open in New Window", Icons.Outlined.OpenInNew) { onDismiss(); openInNewWindow(context, a.id) }
                                 }
                                 if (editable && kind != AlbumKind.Hidden) {
                                     IosMenuItem("Add to Album", Icons.Outlined.Collections) { onDismiss(); onAddToAlbum(a) }

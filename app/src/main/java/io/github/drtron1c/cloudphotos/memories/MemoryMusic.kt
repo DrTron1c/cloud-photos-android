@@ -137,9 +137,13 @@ object MemoryMusic {
 
 /** Which soundtrack a memory plays (Settings › Memories › Music). */
 object MemorySoundtrack {
-    suspend fun uri(context: android.content.Context, settings: io.github.drtron1c.cloudphotos.settings.AppSettings): android.net.Uri? =
+    suspend fun uri(
+        context: android.content.Context,
+        settings: io.github.drtron1c.cloudphotos.settings.AppSettings,
+        choice: String = settings.memoryMusic,
+    ): android.net.Uri? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            when (val choice = settings.memoryMusic) {
+            when (choice) {
                 "none" -> null
                 "custom" -> settings.memoryMusicUri.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) }
                     ?.takeIf { u -> runCatching { context.contentResolver.openInputStream(u)?.close(); true }.getOrDefault(false) }

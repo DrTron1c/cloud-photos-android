@@ -33,9 +33,10 @@ class CloudPhotosApp : Application() {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(this)
+        io.github.drtron1c.cloudphotos.ui.Stickers.init(this)
         // Never leave shared / uploaded / edited copies lying around between sessions.
         Thread {
-            for (name in listOf("shared", "upload", "edit", "drag", "export", "frames", "trim")) File(cacheDir, name).deleteRecursively()
+            for (name in listOf("shared", "upload", "edit", "drag", "export", "frames", "trim", "movie", "stickers", "shuffle-new")) File(cacheDir, name).deleteRecursively()
         }.start()
     }
 }

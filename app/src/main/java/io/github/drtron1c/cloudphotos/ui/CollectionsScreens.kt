@@ -72,6 +72,10 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -188,8 +192,12 @@ fun MemoriesScreen(vm: MainViewModel, onBack: () -> Unit) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val ready = vm.indexMatchesLibrary
     LaunchedEffect(ready, vm.index.entries, vm.people) { vm.refreshMemories() }
+    var creating by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(p.background)) {
-        ScreenHeader("Memories", onBack)
+        ScreenHeader("Memories", onBack) {
+            // Create Memory: describe it, and it's made from your library on this device.
+            if (ready) Pill(icon = Icons.Filled.Add, onDark = false, onClick = { creating = true })
+        }
         when {
             !ready -> IndexProgress(vm, null)
             vm.memoriesLoading && vm.memories.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -214,15 +222,116 @@ fun MemoriesScreen(vm: MainViewModel, onBack: () -> Unit) {
                         )
                     }
                 }
+                // Favourite Memories first, as on iPhone.
+                val favs = vm.favouriteMemories
+                if (favs.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text("Favourites", color = p.label, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    items(favs, key = { "fav-" + it.id }) { m -> MemoryCard(vm, m, Modifier.fillMaxWidth()) }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text("All Memories", color = p.label, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                    }
+                }
                 items(vm.memories, key = { it.id }) { m -> MemoryCard(vm, m, Modifier.fillMaxWidth()) }
             }
         }
     }
+    if (creating) CreateMemoryDialog(vm) { creating = false }
+}
+
+/**
+ * Create Memory (iOS 18): describe it — "trips with Anna in 2024", "beach days last summer",
+ * "Christmas 2025" — and it's put together from your library with the same on-device search as
+ * Search. Nothing is sent anywhere, and Hidden and Recently Deleted photos are never used.
+ */
+@Composable
+private fun CreateMemoryDialog(vm: MainViewModel, onDone: () -> Unit) {
+    val p = LocalPalette.current
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Create Memory") },
+        text = {
+            Column {
+                Text(
+                    if (vm.settings.aiSearch) "Describe a story — people, places, things and when." else "Describe a story by people and when. Turn on Smart Search to use what's in the photos too.",
+                    color = p.secondaryLabel, fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = text, onValueChange = { text = it }, singleLine = false, maxLines = 3,
+                    placeholder = { Text("e.g. beach days summer 2025") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                for (example in listOf("Christmas last year", "dog in the snow", "summer 2025")) {
+                    Text(
+                        "“$example”", color = p.accent, fontSize = 14.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { text = example }.padding(vertical = 4.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onDone(); vm.createMemory(text) }, enabled = text.isNotBlank()) { Text("Create", fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+        containerColor = p.background,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MemoryCard(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp? = null) {
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    Box(modifier) {
+        MemoryCardFace(vm, m, Modifier.fillMaxWidth(), height) { menu = true }
+        // Touch and hold: Play, Show Photos, Favourite, Edit Title, Save Video, Delete (as on iPhone).
+        IosMenu(expanded = menu, onDismiss = { menu = false }) {
+            IosMenuItem("Play Memory", Icons.Filled.PlayArrow) { menu = false; vm.playMemory(m) }
+            IosMenuItem("Show Photos", Icons.Outlined.PhotoLibrary) { menu = false; vm.memoryList(m)?.let { vm.openList(it) } ?: vm.toast("Still organising your library…") }
+            val fav = vm.isFavouriteMemory(m.id)
+            IosMenuItem(if (fav) "Unfavourite" else "Favourite", if (fav) Icons.Outlined.FavoriteBorder else Icons.Filled.Favorite) { menu = false; vm.setMemoryFavourite(m, !fav) }
+            IosMenuItem("Edit Title", Icons.Outlined.Edit) { menu = false; renaming = true }
+            if (!vm.offlineMode) IosMenuItem("Save Video", Icons.Outlined.Movie) {
+                menu = false
+                val l = vm.memoryList(m)
+                if (l == null) vm.toast("Still organising your library…")
+                else vm.saveSlideshowVideo(l, (0 until l.count).toList(), vm.memoryMusicFor(m), vm.settings.slideshowSeconds, kenBurns = true, m.title)
+            }
+            IosMenuGap()
+            IosMenuItem("Delete Memory", Icons.Outlined.Delete, destructive = true) { menu = false; deleting = true }
+        }
+        IosConfirm(
+            expanded = deleting, onDismiss = { deleting = false },
+            message = "Deleting this memory doesn't delete its photos — they stay in your library.",
+            action = "Delete Memory",
+        ) { vm.deleteMemory(m) }
+    }
+    if (renaming) {
+        var title by remember { mutableStateOf(m.title) }
+        var subtitle by remember { mutableStateOf(m.subtitle) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Edit Title") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Title") })
+                    androidx.compose.material3.OutlinedTextField(subtitle, { subtitle = it }, singleLine = true, label = { Text("Subtitle") })
+                }
+            },
+            confirmButton = { TextButton(onClick = { renaming = false; vm.renameMemory(m, title, subtitle) }, enabled = title.isNotBlank()) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MemoryCardFace(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp?, onHold: () -> Unit) {
     Box(
         modifier
             .staggerIn()
@@ -230,7 +339,7 @@ fun MemoryCard(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp? = n
             .clip(RoundedCornerShape(18.dp))
             .combinedClickable(
                 onClick = { vm.playMemory(m) },
-                onLongClick = { vm.memoryList(m)?.let { vm.openList(it) } },
+                onLongClick = onHold,
             ),
     ) {
         MovingCover(vm, m.ids, m.cover, Modifier.fillMaxSize())
@@ -243,6 +352,9 @@ fun MemoryCard(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp? = n
             Icons.Filled.PlayArrow, "Play", tint = Color.White,
             modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape).padding(4.dp),
         )
+        if (vm.isFavouriteMemory(m.id)) {
+            Icon(Icons.Filled.Favorite, "Favourite", tint = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(22.dp))
+        }
     }
 }
 

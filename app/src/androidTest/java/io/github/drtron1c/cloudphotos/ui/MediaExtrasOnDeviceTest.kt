@@ -187,6 +187,68 @@ class MediaExtrasOnDeviceTest {
         assertTrue("top should be grey", isGrey(b.at(0.5f, 0.25f)))
     }
 
+    /** Save as Video: three photos with Ken Burns, fades and looping music make a 6-second film. */
+    @Test
+    fun savesASlideshowAsAVideo() = runBlocking {
+        val photos = listOf(Color.RED, Color.GREEN, Color.BLUE).mapIndexed { i, c ->
+            val b = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888)
+            b.eraseColor(c)
+            File(dir, "slide$i.jpg").also { f -> f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        }
+        val music = io.github.drtron1c.cloudphotos.memories.MemoryMusic.file(File(ctx.filesDir, "music"), "gentle")
+        val out = File(dir, "slideshow.mp4").also { it.delete() }
+        Movies.slideshow(ctx, photos, Uri.fromFile(music), secondsEach = 2, kenBurns = true, landscape = true, output = out) {}
+        val r = MediaMetadataRetriever()
+        r.setDataSource(out.path)
+        val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
+        val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
+        val audio = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
+        // The middle of the second photo is green; the very start fades up from black.
+        val mid = r.getFrameAtTime(3_000_000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        val start = r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        r.release()
+        val c = mid.getPixel(mid.width / 2, mid.height / 2)
+        val s0 = start.getPixel(start.width / 2, start.height / 2)
+        Log.i("CompanionTest", "SLIDESHOW_VIDEO ms=$ms size=${w}x$h audio=$audio mid=${Integer.toHexString(c)} start=${Integer.toHexString(s0)}")
+        assertEquals(6000.0, ms.toDouble(), 400.0)
+        assertEquals(1920, w)
+        assertEquals(1080, h)
+        assertEquals("yes", audio)
+        assertTrue("second photo is green: ${Integer.toHexString(c)}", Color.green(c) > 150 && Color.red(c) < 90 && Color.blue(c) < 90)
+        assertTrue("starts from black: ${Integer.toHexString(s0)}", Color.red(s0) < 80)
+        assertTrue(!Movies.isHevc(out))
+    }
+
+    /** Stickers: kept, then drawn with iPhone's effects (Outline adds a white border all round). */
+    @Test
+    fun makesStickersWithEffects() {
+        Stickers.init(ctx)
+        val cut = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888)
+        Canvas(cut).drawCircle(150f, 100f, 60f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(220, 30, 30) })
+        val name = Stickers.add(cut)
+        try {
+            assertTrue(name in Stickers.all())
+            // Trimmed to the circle.
+            val plain = Stickers.bitmap(name)!!
+            assertEquals(120.0, plain.width.toDouble(), 4.0)
+            for ((effect, _) in Stickers.EFFECTS) {
+                Stickers.setEffect(name, effect)
+                val b = Stickers.bitmap(name)!!
+                Log.i("CompanionTest", "STICKER $effect ${b.width}x${b.height}")
+                if (effect != "original") {
+                    assertTrue("$effect has a border", b.width > plain.width)
+                    // Just outside the circle on the left: the white border.
+                    val edge = b.getPixel((b.width - plain.width) / 2 - 2, b.height / 2)
+                    assertTrue("$effect border ${Integer.toHexString(edge)}", Color.alpha(edge) > 200 && Color.green(edge) > 150)
+                }
+            }
+        } finally {
+            Stickers.delete(name)
+        }
+        assertTrue(name !in Stickers.all())
+    }
+
     /** The video editor's look is the photo editor's: warmth warms, vignette darkens the corners. */
     @Test
     fun givesAVideoTheEditedLook() = runBlocking {

@@ -28,7 +28,7 @@ enum class MarkTool(val title: String, val width: Float) {
 }
 
 /** What a markup item is: a drawn line, or one of the shapes, text, a signature or a magnifier from "+". */
-enum class MarkShape { Free, Line, Arrow, Rect, Oval, Bubble, Text, Signature, Magnifier }
+enum class MarkShape { Free, Line, Arrow, Rect, Oval, Bubble, Text, Signature, Magnifier, Sticker }
 
 /**
  * One markup item. [points] are x, y pairs as fractions of the edited photo: the drawn line, or for
@@ -399,6 +399,10 @@ object EditRender {
                         canvas.restore()
                     }
                     canvas.drawCircle(cx, cy, rad, paint)
+                }
+                // A sticker ([text] is its name), with its effect.
+                MarkShape.Sticker -> Stickers.bitmap(s.text)?.let { b ->
+                    canvas.drawBitmap(b, null, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { alpha = (255 * s.opacity.coerceIn(0f, 1f)).roundToInt() })
                 }
                 MarkShape.Free -> Unit
             }

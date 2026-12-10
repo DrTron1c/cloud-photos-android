@@ -60,6 +60,19 @@ class MemoryMakerTest {
     }
 
     @Test
+    fun holidayEventsUnlessTurnedOff() {
+        val lib = library() + (0 until 30).map { k -> photo(LocalDate.of(2025, 12, 25).atTime(11, 0).plusMinutes(k * 7L), 37.98, 23.73) }
+        val ms = MemoryMaker.make(lib, LocalDate.of(2026, 1, 20), zone, geo)
+        val xmas = ms.single { it.kind == "holiday" }
+        assertEquals("Christmas 2025", xmas.title)
+        assertEquals("holiday:christmas-2025", xmas.id)
+        // Not also a "big day".
+        assertTrue(ms.none { it.kind == "day" && it.subtitle.contains("25 December 2025") })
+        // Settings › Show Holiday Events off.
+        assertTrue(MemoryMaker.make(lib, LocalDate.of(2026, 1, 20), zone, geo, holidays = false).none { it.kind == "holiday" })
+    }
+
+    @Test
     fun everyCoverIsOneOfItsOwnPhotos() {
         // Lots of favourites, so not every one can make it into a memory.
         val lib = library() + (0 until 300).map { k -> photo(LocalDate.of(2025, 8, 2).atTime(8, 0).plusMinutes(k.toLong()), 37.98, 23.73, fav = true) }

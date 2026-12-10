@@ -137,6 +137,14 @@ private fun FilterPill(vm: MainViewModel) {
             IosMenuHeader("View Options")
             IosMenuItem("Screenshots", checked = vm.settings.showScreenshots) { open = false; vm.settings.showScreenshots = !vm.settings.showScreenshots }
             IosMenuItem("Aspect Ratio Grid", checked = vm.settings.aspectGrid) { open = false; vm.settings.aspectGrid = !vm.settings.aspectGrid }
+            // With a Shared Library: which library this shows, as on iPhone.
+            if (vm.zones.size > 1) {
+                IosMenuGap()
+                IosMenuHeader("Library")
+                for (z in vm.zones) {
+                    IosMenuItem(if (z == "PrimarySync") "Personal Library" else "Shared Library", checked = vm.zone == z) { open = false; vm.switchZone(z) }
+                }
+            }
         }
     }
 }

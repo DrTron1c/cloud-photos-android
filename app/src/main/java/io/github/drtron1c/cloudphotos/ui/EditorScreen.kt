@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Details
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Exposure
 import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.InvertColors
@@ -270,6 +271,7 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
     var addMenu by remember { mutableStateOf(false) }
     var textFor by remember { mutableStateOf<Int?>(null) }
     var addingText by remember { mutableStateOf(false) }
+    var pickingSticker by remember { mutableStateOf(false) }
     var signing by remember { mutableStateOf(false) }
     // Undo / Redo for everything.
     val history = remember { mutableStateListOf<EditSnap>() }
@@ -420,6 +422,7 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
             MarkShape.Signature -> centredBox(aspect, 0.45f, 0.25f)
             MarkShape.Line, MarkShape.Arrow -> floatArrayOf(0.3f, 0.6f, 0.7f, 0.4f)
             MarkShape.Magnifier -> floatArrayOf(0.38f, 0.38f, 0.62f, 0.62f)
+            MarkShape.Sticker -> centredBox(aspect, 0.4f, 0.4f)
             else -> floatArrayOf(0.32f, 0.36f, 0.68f, 0.64f)
         }
         strokes += MarkStroke(MarkTool.Pen, markColor.toArgb(), MarkTool.Pen.width * markSize, box, shape, text, markOpacity, extra)
@@ -897,6 +900,7 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
                                 IosMenu(expanded = addMenu, onDismiss = { addMenu = false }) {
                                     IosMenuItem("Text", Icons.Outlined.TextFields) { addMenu = false; addingText = true }
                                     IosMenuItem("Signature", Icons.Outlined.Draw) { addMenu = false; signing = true }
+                                    IosMenuItem("Sticker", Icons.Outlined.EmojiEmotions) { addMenu = false; pickingSticker = true }
                                     IosMenuGap()
                                     IosMenuItem("Square", Icons.Outlined.CropSquare) { addMenu = false; addMark(MarkShape.Rect) }
                                     IosMenuItem("Circle", Icons.Outlined.Circle) { addMenu = false; addMark(MarkShape.Oval) }
@@ -1093,6 +1097,10 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
         )
     }
     if (addingText) MarkTextDialog("", onDismiss = { addingText = false }) { t -> addingText = false; addMark(MarkShape.Text, text = t) }
+    if (pickingSticker) StickersSheet(vm, pick = true, onDismiss = { pickingSticker = false }) { name ->
+        pickingSticker = false
+        Stickers.bitmap(name)?.let { b -> addMark(MarkShape.Sticker, text = name, aspect = b.width.toFloat() / b.height) }
+    }
     textFor?.let { i ->
         val cur = strokes.getOrNull(i)
         if (cur == null) textFor = null

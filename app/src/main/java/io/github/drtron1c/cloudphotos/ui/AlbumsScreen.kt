@@ -73,6 +73,9 @@ import androidx.compose.material.icons.outlined.Camera
 import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.material.icons.outlined.Portrait
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.SdCard
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Luggage
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Star
@@ -155,6 +158,7 @@ fun iconFor(spec: AlbumSpec): ImageVector = when (spec.icon) {
     "wallpaper" -> Icons.Outlined.Wallpaper
     "trip" -> Icons.Outlined.Luggage
     "folder" -> Icons.Outlined.Folder
+    "import" -> Icons.Outlined.SdCard
     "type:portrait" -> Icons.Outlined.Portrait
     "type:animated" -> Icons.Outlined.Gif
     "type:raw" -> Icons.Outlined.Camera
@@ -267,6 +271,13 @@ fun AlbumsTab(vm: MainViewModel) {
                                 s.collectionsCollapsed = if (allCollapsed) "" else CollectionSection.entries.joinToString(",") { it.key }
                             },
                         )
+                        if (!vm.offlineMode && vm.canUpload) {
+                            DropdownMenuItem(
+                                text = { Text("Import from Camera or Card…") },
+                                leadingIcon = { Icon(Icons.Outlined.SdCard, null) },
+                                onClick = { more = false; vm.open(Route.Import) },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Reorder") },
                             leadingIcon = { Icon(Icons.Filled.SwapVert, null) },
@@ -344,7 +355,10 @@ fun AlbumsTab(vm: MainViewModel) {
                 }
                 CollectionSection.Wallpapers -> if (vm.wallpapers.isNotEmpty()) item(key = sec.key) {
                     Column {
-                        CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.wallpaperList()?.let { vm.openList(it) } })
+                        CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.wallpaperList()?.let { vm.openList(it) } }) {
+                            // Photo Shuffle: these (or other photos) as a wallpaper that changes.
+                            TextButton(onClick = { vm.shuffleAsk = emptyList() }) { Text("Photo Shuffle", color = p.accent, fontSize = 15.sp) }
+                        }
                         if (!shut) {
                             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(vm.wallpapers.take(20), key = { it }) { id ->
@@ -487,9 +501,16 @@ private fun utilityButtons(vm: MainViewModel, activity: FragmentActivity?): List
     out += CollectionAction(Icons.Outlined.Map, "Places", "places", { vm.open(Route.Places) })
     out += CollectionAction(Icons.Outlined.Edit, "Recently Edited", "edited", virtual("Recently Edited") { vm.recentlyEditedList() })
     if (vm.settings.recentlyViewedEnabled) out += CollectionAction(Icons.Outlined.History, "Recently Viewed", "viewed", virtual("Recently Viewed") { vm.recentlyViewedList() })
+    if (vm.settings.recentlyViewedEnabled && vm.recentlyShared.isNotEmpty()) {
+        out += CollectionAction(Icons.Outlined.IosShare, "Recently Shared", "shared-recently", virtual("Recently Shared") { vm.recentlySharedList() })
+    }
     out += CollectionAction(Icons.Outlined.ContentCopy, "Duplicates", "duplicates", virtual("Duplicates") { vm.duplicatesList() })
     out += CollectionAction(Icons.Outlined.ContentCopy, "Similar Photos", "similar", { vm.open(Route.Similar) })
     out += CollectionAction(Icons.Outlined.AutoAwesome, "On This Day", "onthisday", virtual("On This Day") { vm.onThisDayList() })
+    // What you imported from cameras and cards; with none yet, Import itself.
+    out += CollectionAction(Icons.Outlined.SdCard, "Imports", "imports", { vm.importsList()?.let { vm.openList(it) } ?: vm.open(Route.Import) })
+    // Stickers you made from your photos' subjects (kept on this device).
+    if (Stickers.all().isNotEmpty()) out += CollectionAction(Icons.Outlined.EmojiEmotions, "Stickers", null, { vm.stickersOpen = "" })
     for (k in UTILITY_KINDS) {
         if (vm.utilities[k].isNullOrEmpty()) continue
         val title = UTILITY_TITLES.getValue(k)

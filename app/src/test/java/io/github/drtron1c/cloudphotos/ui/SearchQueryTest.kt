@@ -53,4 +53,23 @@ class SearchQueryTest {
         assertFalse(v.matchesFilters(entry(LocalDate.of(2026, 3, 2)), zone))
         assertTrue(v.matchesFilters(entry(LocalDate.of(2026, 3, 2), video = true), zone))
     }
+
+    @Test
+    fun mediaTypeWords() {
+        val e = IndexEntry("p", LocalDate.of(2025, 5, 1).atStartOfDay(zone).toInstant().toEpochMilli(), 0, "IMG_1.HEIC", false, false, false, "", 0, null, null, rendered = 8)
+        val gif = IndexEntry("g", e.date, 0, "fun.GIF", false, false, false, "", 0, null, null, type = "com.compuserve.gif")
+        val rec = IndexEntry("r", e.date, 0, "RPReplay_Final1.MP4", true, false, false, "", 0, null, null)
+        val portraits = SearchQuery.parse("portraits 2025", today)!!
+        assertEquals("", portraits.phrase)
+        assertTrue(portraits.matchesFilters(e, zone))
+        assertFalse(portraits.matchesFilters(gif, zone))
+        assertTrue(SearchQuery.parse("gifs", today)!!.matchesFilters(gif, zone))
+        assertFalse(SearchQuery.parse("gifs", today)!!.matchesFilters(e, zone))
+        val recs = SearchQuery.parse("screen recordings may", today)!!
+        assertEquals("", recs.phrase)
+        assertTrue(recs.matchesFilters(rec, zone))
+        assertFalse(recs.matchesFilters(e, zone))
+        // Other words are still things to look for.
+        assertEquals("dog", SearchQuery.parse("portrait dog", today)!!.phrase)
+    }
 }

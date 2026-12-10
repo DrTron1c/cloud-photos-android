@@ -109,6 +109,33 @@ class PhotoTools(context: Context) {
     }
 
     /**
+     * Extend Wallpaper: [base] made [aspect] (width / height) by adding scene above and below (or
+     * either side), filled in to match — at most [most] more of its height (or width); the
+     * wallpaper crops anything still left over. At most 4096 px long.
+     */
+    suspend fun extendTo(base: Bitmap, aspect: Float, most: Float = 0.6f): Bitmap? = withModel { m ->
+        val a = base.width.toFloat() / base.height
+        var ew = base.width.toFloat()
+        var eh = base.height.toFloat()
+        if (a > aspect) eh = min(ew / aspect, eh * (1f + most)) else ew = min(eh * aspect, ew * (1f + most))
+        val k = min(1f, 4096f / max(ew, eh))
+        val bigW = (ew * k).roundToInt().coerceAtLeast(1)
+        val bigH = (eh * k).roundToInt().coerceAtLeast(1)
+        val inner = RectF(
+            (bigW - base.width * k) / 2f, (bigH - base.height * k) / 2f,
+            (bigW + base.width * k) / 2f, (bigH + base.height * k) / 2f,
+        )
+        val canvasBmp = Bitmap.createBitmap(bigW, bigH, Bitmap.Config.ARGB_8888)
+        Canvas(canvasBmp).drawBitmap(base, null, inner, Paint(Paint.FILTER_BITMAP_FLAG))
+        val l = inner.left.roundToInt() + 2; val t = inner.top.roundToInt() + 2
+        val r = inner.right.roundToInt() - 2; val b = inner.bottom.roundToInt() - 2
+        val remove = BooleanArray(bigW * bigH) { i -> val x = i % bigW; val y = i / bigW; x < l || x >= r || y < t || y >= b }
+        val out = fillWith(m, canvasBmp, remove)
+        canvasBmp.recycle()
+        out
+    }
+
+    /**
      * Reframe: the subject (where [mask] says) moved by [dx], [dy] (fractions of the photo), and
      * the place it left filled in.
      */

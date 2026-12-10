@@ -274,10 +274,20 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     )
                 }
                 Divider()
-                ToggleRow("Pan & zoom", "Gentle Ken Burns movement", s.slideshowKenBurns) { s.slideshowKenBurns = it }
+                Segmented("Theme", SLIDESHOW_THEMES, s.slideshowTheme) { s.slideshowTheme = it; s.slideshowKenBurns = it == "kenburns" }
+                Divider()
+                Segmented(
+                    "Music",
+                    listOf("none" to "None") + io.github.drtron1c.cloudphotos.memories.MemoryMusic.STYLES +
+                        (if (s.memoryMusicUri.isNotEmpty()) listOf("custom" to "Yours") else emptyList()),
+                    s.slideshowMusic,
+                ) { s.slideshowMusic = it }
+                Divider()
+                ToggleRow("Repeat", "Start again after the last photo", s.slideshowRepeat) { s.slideshowRepeat = it }
                 Divider()
                 ToggleRow("Shuffle", "Show photos in random order", s.slideshowShuffle) { s.slideshowShuffle = it }
             }
+            Footer("Change these while a slideshow plays too: tap it, then Options. Save Video there makes a film of it on this device.")
 
             // ---------- Memories ----------
             Group("Memories") {
@@ -307,7 +317,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            Footer("Memories are made on this device. The built-in music is composed by the app itself; your own song is played from your device and never uploaded. The reminder shows no photo, and nothing about it on the lock screen.")
+            Group(null) {
+                ToggleRow("Show Featured Content", "Featured Photos, Wallpaper Suggestions and the widget's featured photos", s.showFeatured) { s.showFeatured = it; vm.refreshMemories(force = true) }
+                Divider()
+                ToggleRow("Show Holiday Events", "Memories of Christmas, New Year's Eve and Halloween", s.showHolidays) { s.showHolidays = it; vm.refreshMemories(force = true) }
+                Divider()
+                ActionRow("Reset Suggested Memories", p.accent) { vm.resetSuggestedMemories() }
+            }
+            Footer("Memories are made on this device. The built-in music is composed by the app itself; your own song is played from your device and never uploaded. The reminder shows no photo, and nothing about it on the lock screen. Reset Suggested Memories brings back the ones you deleted.")
 
             // ---------- Places ----------
             Group("Places") {
@@ -317,19 +334,38 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 
             // ---------- Sharing ----------
             Group("Sharing & exporting") {
-                ToggleRow("Share as Most Compatible", "Turn HEIC photos into JPEG when sharing or copying, like the iPhone's “Automatic” transfer setting", s.shareCompatible) { s.shareCompatible = it }
+                ToggleRow("Location", "Include where photos and videos were taken", s.shareLocation) { s.shareLocation = it }
+                Divider()
+                ToggleRow("Captions", "Include a photo's caption in the copy", s.shareCaptions) { s.shareCaptions = it }
+                Divider()
+                ToggleRow("All Photos Data", "Send the original as well as your edit", s.shareAllData) { s.shareAllData = it }
+                Divider()
+                Segmented("Send As", io.github.drtron1c.cloudphotos.photos.ShareOptions.FORMATS, s.shareFormat) { s.shareFormat = it }
             }
-            Footer("Export lets you choose each time. Select photos (or use an album's ••• menu) and pick Export… to copy them to any folder, USB drive, SD card or cloud drive.")
+            Footer("The same as Share › Options on iPhone; you can also change them each time from Share Options… in ••• menus. Automatic turns HEIC photos into JPEG; Most Compatible also turns HEVC videos into H.264. Location is taken out of the copies only — never your library. Export lets you choose a folder each time: select photos (or use an album's ••• menu) and pick Export… to copy them to any folder, USB drive, SD card or cloud drive.")
+
+            // ---------- Lock screen ----------
+            LaunchedEffect(Unit) { vm.refreshShuffleCount() }
+            Group("Wallpaper") {
+                ValueRow("Photo Shuffle", if (vm.shuffleCount > 0) "${vm.shuffleCount} photos" else "Choose…") { vm.shuffleAsk = emptyList() }
+                if (vm.shuffleCount > 0) {
+                    Divider()
+                    var freq by remember { mutableStateOf(vm.shuffleFrequency()) }
+                    Segmented("Shuffle Frequency", SHUFFLE_FREQUENCIES, freq) { freq = it; vm.setShuffleFrequency(it) }
+                }
+            }
+            Footer("Photo Shuffle is a live wallpaper of your photos that changes on tap, on lock, hourly or daily — on the home screen and lock screen. The photos are kept in this app's private storage; Hidden and Recently Deleted photos are never used. Use as Wallpaper in a photo's ••• can also extend a photo to fit your screen.")
 
             // ---------- Widget ----------
             Group("Home-screen widget") {
-                Segmented(
-                    "Widget shows",
-                    listOf("onthisday" to "On This Day", "favourites" to "Favourites", "random" to "Random"),
-                    s.widgetMode,
-                ) { vm.setWidgetMode(it) }
+                val modes = listOf(
+                    "featured" to "Featured Photos", "memories" to "Memories", "onthisday" to "On This Day", "favourites" to "Favourites",
+                    "album" to "An Album…", "person" to "A Person…", "random" to "Shuffle",
+                )
+                val label = modes.firstOrNull { it.first == s.widgetMode }?.second?.removeSuffix("…") ?: "On This Day"
+                ValueRow("Widget shows", if (s.widgetMode == "album" || s.widgetMode == "person") vm.widgetSourceName.ifBlank { label } else label) { dialog = "widget" }
             }
-            Footer("Long-press your home screen → Widgets → Cloud Photos to add it. It changes photo every few hours.")
+            Footer("Long-press your home screen → Widgets → Cloud Photos to add it. It changes photo every few hours. Featured Photos and Memories are picked on this device; Hidden and Recently Deleted photos never appear.")
 
             // ---------- Auto-upload ----------
             Group("Upload from this device") {
@@ -450,13 +486,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     s.viewFullHdr,
                 ) { s.viewFullHdr = it }
                 Divider()
-                ToggleRow("Recently Viewed album", "Keep a list of what you've opened (on this device only)", s.recentlyViewedEnabled) {
+                ToggleRow("Recently Viewed & Shared", "Keep lists of what you've opened and shared (on this device only)", s.recentlyViewedEnabled) {
                     s.recentlyViewedEnabled = it
                     if (!it) vm.clearRecentlyViewed()
                 }
-                if (s.recentlyViewedEnabled && vm.recentlyViewed.isNotEmpty()) {
+                if (s.recentlyViewedEnabled && (vm.recentlyViewed.isNotEmpty() || vm.recentlyShared.isNotEmpty())) {
                     Divider()
-                    ActionRow("Clear Recently Viewed", p.accent) { vm.clearRecentlyViewed(); vm.toast("Recently Viewed cleared") }
+                    ActionRow("Clear Recently Viewed & Shared", p.accent) { vm.clearRecentlyViewed(); vm.toast("Recently Viewed & Shared cleared") }
                 }
                 Divider()
                 ActionRow("Clear cached photos", p.accent) { vm.clearImageCache() }
@@ -596,6 +632,36 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 
     if (showShortcutList) ShortcutsDialog { showShortcutList = false }
     when (dialog) {
+        "widget" -> ChoiceDialog(
+            title = "Widget shows",
+            options = listOf(
+                "featured" to "Featured Photos", "memories" to "Memories", "onthisday" to "On This Day", "favourites" to "Favourites",
+                "album" to "An Album…", "person" to "A Person…", "random" to "Shuffle",
+            ),
+            selected = s.widgetMode,
+            footer = if (!s.showFeatured) "Show Featured Content is off (Memories, above), so Featured Photos and Memories show any photo instead." else null,
+            onDismiss = { dialog = null },
+        ) { m ->
+            when (m) {
+                "album" -> dialog = "widget-album"
+                "person" -> dialog = if (vm.people.any { it.person.name.isNotBlank() }) "widget-person" else {
+                    vm.toast("Name someone in People & Pets first"); null
+                }
+                else -> { vm.setWidgetMode(m); dialog = null }
+            }
+        }
+        "widget-album" -> ChoiceDialog(
+            title = "Which album?",
+            options = vm.userAlbums.map { it.recordName to it.title },
+            selected = vm.widgetAlbumRecord,
+            onDismiss = { dialog = null },
+        ) { r -> vm.userAlbums.firstOrNull { it.recordName == r }?.let { vm.setWidgetAlbum(it) }; dialog = null }
+        "widget-person" -> ChoiceDialog(
+            title = "Who?",
+            options = vm.people.filter { it.person.name.isNotBlank() }.map { it.person.id to it.person.name },
+            selected = "",
+            onDismiss = { dialog = null },
+        ) { id -> vm.people.firstOrNull { it.person.id == id }?.let { vm.setWidgetPerson(it) }; dialog = null }
         "mediacache" -> ChoiceDialog(
             title = "Cache videos & GIFs",
             options = MEDIA_CACHE_SIZES,

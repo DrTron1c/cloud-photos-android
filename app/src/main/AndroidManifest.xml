@@ -47,6 +47,16 @@
             android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Open in New Window: another window of the app (split screen or floating). -->
+        <activity
+            android:name=".ui.WindowActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density"
+            android:documentLaunchMode="always"
+            android:launchMode="standard"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Launcher names you can choose in Settings › App name. Exactly one is enabled. -->
         <activity-alias
             android:name=".alias.CloudPhotos"
@@ -156,6 +166,20 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Photo Shuffle: a live wallpaper of photos you picked in the app. -->
+        <service
+            android:name=".work.ShuffleWallpaperService"
+            android:exported="true"
+            android:label="@string/shuffle_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/shuffle_wallpaper" />
+        </service>
 
         <!-- Quick Settings tile: Proton VPN on / off. -->
         <service

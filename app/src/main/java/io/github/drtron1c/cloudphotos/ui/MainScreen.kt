@@ -348,6 +348,10 @@ fun MainScreen(vm: MainViewModel) {
         }
     }
     if (vm.showShortcuts) ShortcutsDialog { vm.showShortcuts = false }
+    ShareOptionsHost(vm)
+    PhotoShuffleHost(vm)
+    ExtendWallpaperHost(vm)
+    StickersHost(vm)
     ExportFlow(vm)
 }
 
@@ -399,6 +403,7 @@ private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean,
             Route.Places -> PlacesScreen(vm) { back() }
             Route.Similar -> SimilarScreen(vm) { back() }
             Route.Trips -> TripsScreen(vm) { back() }
+            Route.Import -> ImportScreen(vm) { back() }
         }
     }
 }

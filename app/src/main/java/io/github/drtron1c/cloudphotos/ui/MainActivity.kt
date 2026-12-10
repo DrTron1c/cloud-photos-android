@@ -23,7 +23,7 @@ import androidx.fragment.app.FragmentActivity
 import io.github.drtron1c.cloudphotos.identity.CustomLauncher
 import io.github.drtron1c.cloudphotos.identity.IconArt
 
-class MainActivity : FragmentActivity(), PipHost {
+open class MainActivity : FragmentActivity(), PipHost {
     companion object {
         /** Intent extra: what to open ("search", "favourites", "memories", "onthisday", "places", "upload", "vpn"). */
         const val EXTRA_OPEN = "io.github.drtron1c.cloudphotos.OPEN"
@@ -204,3 +204,9 @@ class MainActivity : FragmentActivity(), PipHost {
         super.onDestroy()
     }
 }
+
+/**
+ * A second window (iPad's Open in New Window): the app again, in a window of its own — beside the
+ * first in split screen, or floating. It locks and keeps things private just like the first.
+ */
+class WindowActivity : MainActivity()

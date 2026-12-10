@@ -73,24 +73,67 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             ?.withIndex()?.filter { !it.value.video }
         val zoneId = ZoneId.systemDefault()
         val today = LocalDate.now(zoneId)
+        // Photo Shuffle never keeps a photo that's since been hidden or deleted.
+        if (!entries.isNullOrEmpty() && zone == ShuffleWallpaper.zone(ctx)) {
+            withContext(Dispatchers.IO) { runCatching { ShuffleWallpaper.prune(ctx, entries.map { it.value.id }) } }
+        }
 
         var rank: Int
         var caption: String
+        // Settings › Show Featured Content off: no featured photos or memories in the widget.
+        val featuredOk = prefs.getBoolean("show_featured", true)
+        val feedDir = ctx.filesDir
         if (!entries.isNullOrEmpty()) {
+            var title: String? = null
+            fun byIds(ids: Collection<String>): List<IndexedValue<io.github.drtron1c.cloudphotos.photos.IndexEntry>> {
+                val set = ids.toHashSet()
+                return entries.filter { it.value.id in set }
+            }
             val pool = when (mode) {
                 "favourites" -> entries.filter { it.value.favourite }
                 "onthisday" -> entries.filter {
                     val d = Instant.ofEpochMilli(it.value.date).atZone(zoneId).toLocalDate()
                     d.monthValue == today.monthValue && d.dayOfMonth == today.dayOfMonth && d.year < today.year
                 }
+                "featured" -> if (featuredOk) byIds(WidgetFeed.featured(feedDir)) else emptyList()
+                "memories" -> if (!featuredOk) emptyList() else {
+                    // A memory's cover, with its title.
+                    val ms = WidgetFeed.memories(feedDir)
+                    val covers = byIds(ms.map { it.second })
+                    if (covers.isNotEmpty()) {
+                        val pick = covers[Random.nextInt(covers.size)]
+                        title = ms.firstOrNull { it.second == pick.value.id }?.first
+                        listOf(pick)
+                    } else emptyList()
+                }
+                "person" -> WidgetFeed.person(feedDir)?.let { (name, ids) -> title = name; byIds(ids) } ?: emptyList()
+                "album" -> emptyList()
                 else -> entries
-            }.ifEmpty { entries }
-            val pick = pool[Random.nextInt(pool.size)]
+            }
+            if (mode == "album") {
+                // One of your albums: a random photo from it (iCloud doesn't hide Hidden ones from album
+                // lists, so a hidden photo is skipped).
+                val record = prefs.getString("widget_album", "") ?: ""
+                val name = prefs.getString("widget_album_title", "") ?: ""
+                val spec = AlbumSpec.user(record, name)
+                val n = if (record.isEmpty()) 0 else runCatching { graph.photos.count(spec) }.getOrDefault(0)
+                if (n > 0) {
+                    for (attempt in 0 until 6) {
+                        val a = runCatching { graph.photos.page(spec, Random.nextInt(n), 1).firstOrNull() }.getOrNull() ?: continue
+                        if (a.isHidden || a.isVideo) continue
+                        return finish(ctx, manager, ids, graph, a, name)
+                    }
+                }
+            }
+            val chosen = pool.ifEmpty { entries }
+            val pick = chosen[Random.nextInt(chosen.size)]
             rank = pick.index
             val d = Instant.ofEpochMilli(pick.value.date).atZone(zoneId).toLocalDate()
             caption = if (mode == "onthisday" && d.monthValue == today.monthValue && d.dayOfMonth == today.dayOfMonth && d.year < today.year) {
                 val years = today.year - d.year
                 "On this day · " + if (years == 1) "1 year ago" else "$years years ago"
+            } else if (pool.isNotEmpty() && title != null) {
+                title!!
             } else {
                 d.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
             }
@@ -103,6 +146,16 @@ class WidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         val asset = runCatching { graph.photos.page(AlbumSpec.LIBRARY, rank, 1).firstOrNull() }.getOrNull()
             ?: return Result.retry()
+        return finish(ctx, manager, ids, graph, asset, caption)
+    }
+
+    /** Shows [asset] with [caption] (its date when blank). */
+    private suspend fun finish(
+        ctx: Context, manager: AppWidgetManager, ids: IntArray, graph: io.github.drtron1c.cloudphotos.AppGraph,
+        asset: io.github.drtron1c.cloudphotos.photos.Asset, captionIn: String,
+    ): Result {
+        val zoneId = ZoneId.systemDefault()
+        var caption = captionIn
         if (caption.isEmpty()) {
             caption = Instant.ofEpochMilli(asset.date).atZone(zoneId).toLocalDate()
                 .format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))

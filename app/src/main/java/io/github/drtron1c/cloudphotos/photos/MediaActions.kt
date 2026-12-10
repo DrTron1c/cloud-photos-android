@@ -85,10 +85,15 @@ class MediaActions(private val context: Context, private val http: OkHttpClient)
      * Download the current version (edit or original) into [dir]. With [compatible], HEIC photos
      * become JPEG ("Most Compatible", like the iPhone's transfer setting).
      */
-    suspend fun downloadCurrent(asset: Asset, dir: File, compatible: Boolean): File = withContext(Dispatchers.IO) {
+    suspend fun downloadCurrent(asset: Asset, dir: File, compatible: Boolean): File {
         val v = asset.current ?: throw IOException("Nothing to download for ${asset.filename}")
-        val wanted = asset.currentFilename.replace('/', '_')
-        val convert = compatible && !asset.isVideo && LocalCopies.isHeif(wanted)
+        return downloadVersion(v, asset.currentFilename, asset.isVideo, dir, compatible)
+    }
+
+    /** Download one version of an item (its edit, or the original) into [dir]. */
+    private suspend fun downloadVersion(v: Version, filename: String, isVideo: Boolean, dir: File, compatible: Boolean): File = withContext(Dispatchers.IO) {
+        val wanted = filename.replace('/', '_')
+        val convert = compatible && !isVideo && LocalCopies.isHeif(wanted)
         val finalName = if (convert) wanted.substringBeforeLast('.') + ".JPG" else wanted
         var name = finalName
         var n = 1
@@ -110,18 +115,28 @@ class MediaActions(private val context: Context, private val http: OkHttpClient)
         file
     }
 
-    /** Download items into the app cache and build a share intent for them. */
-    suspend fun shareIntent(assets: List<Asset>, compatible: Boolean = false, onProgress: (Int, Int) -> Unit = { _, _ -> }): Intent {
+    /**
+     * Download items into the app cache and build a share intent for them, as Share › Options says:
+     * the format, with or without where they were taken and their captions, and with All Photos
+     * Data the original too for edited ones.
+     */
+    suspend fun shareIntent(assets: List<Asset>, opts: ShareOptions = ShareOptions(), onProgress: (Int, Int) -> Unit = { _, _ -> }): Intent {
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }
         withContext(Dispatchers.IO) { dir.listFiles()?.forEach { it.delete() } }
         val uris = ArrayList<Uri>()
         val mimes = HashSet<String>()
         assets.forEachIndexed { i, asset ->
             onProgress(i, assets.size)
-            if (asset.current == null) return@forEachIndexed
-            val file = downloadCurrent(asset, dir, compatible)
-            uris += FileProvider.getUriForFile(context, context.packageName + ".files", file)
-            mimes += Asset.mimeFor(file.name)
+            val current = asset.current ?: return@forEachIndexed
+            val versions = ArrayList<Pair<Version, String>>()
+            versions += current to asset.currentFilename
+            val original = asset.original
+            if (opts.allData && original != null && original !== current) versions += original to asset.filename
+            for ((v, name) in versions) {
+                val file = prepare(asset, v, name, dir, opts)
+                uris += FileProvider.getUriForFile(context, context.packageName + ".files", file)
+                mimes += Asset.mimeFor(file.name)
+            }
         }
         if (uris.isEmpty()) throw IOException("Nothing to share")
         val mime = when {
@@ -143,6 +158,30 @@ class MediaActions(private val context: Context, private val http: OkHttpClient)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
+    }
+
+    /** One file to share, made the way [opts] asks. */
+    private suspend fun prepare(asset: Asset, v: Version, name: String, dir: File, opts: ShareOptions): File {
+        var file = downloadVersion(v, name, asset.isVideo, dir, compatible = opts.format != ShareOptions.CURRENT)
+        if (asset.isVideo && opts.format == ShareOptions.COMPATIBLE && io.github.drtron1c.cloudphotos.ui.Movies.isHevc(file)) {
+            val out = File(dir, file.name.substringBeforeLast('.') + ".MP4").let { if (it.path == file.path) File(dir, "compatible_" + it.name) else it }
+            io.github.drtron1c.cloudphotos.ui.Movies.compatible(context, file, out) {}
+            file.delete()
+            file = out
+        }
+        withContext(Dispatchers.IO) {
+            if (!opts.location) LocationStrip.strip(file)
+            val caption = asset.caption?.trim().orEmpty()
+            val mime = Asset.mimeFor(file.name)
+            if (opts.captions && caption.isNotEmpty() && (mime == "image/jpeg" || mime == "image/png" || mime == "image/webp")) {
+                runCatching {
+                    val exif = androidx.exifinterface.media.ExifInterface(file)
+                    exif.setAttribute(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_DESCRIPTION, caption)
+                    exif.saveAttributes()
+                }
+            }
+        }
+        return file
     }
 
     /**

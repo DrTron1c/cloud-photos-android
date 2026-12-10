@@ -85,6 +85,7 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -743,7 +744,8 @@ fun ViewerScreen(
                 beyondViewportPageCount = 1,
                 pageSpacing = 16.dp,
                 key = { it },
-                modifier = Modifier.fillMaxSize().graphicsLayer {
+                // A mouse or trackpad: right-click the photo for its ••• menu (as on iPad).
+                modifier = Modifier.fillMaxSize().onSecondaryClick("viewer-menu") { chrome = true; menu = true }.graphicsLayer {
                     // With the info panel up, the photo moves up (and shrinks if it must) to sit whole above it.
                     val t = infoT
                     if (t <= 0f) return@graphicsLayer
@@ -799,6 +801,7 @@ fun ViewerScreen(
                         onLiftShare = { l -> vm.shareLifted(l) { context.startActivity(it) } },
                         onLiftSave = { l -> vm.saveLifted(l) },
                         onLiftDrag = { l -> vm.startDragSubject(view, l) },
+                        stickerOk = !isPrivate(asset) && spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted,
                         onLongPress = { point ->
                             // Not on text. Side by side with another app: drag the photo into it.
                             // A Live Photo plays; otherwise the subject you're on lifts off the photo,
@@ -988,6 +991,7 @@ fun ViewerScreen(
                 val video = a.isVideo
                 val photo = !a.isVideo && !a.isGif
                 IosMenuItem("Copy", Icons.Outlined.ContentCopy) { menu = false; vm.copyToClipboard(a) }
+                if (online) IosMenuItem("Share Options…", Icons.Outlined.IosShare) { menu = false; vm.shareOptionsFor = listOf(a) }
                 // Never for Hidden or Recently Deleted: the copy would turn up in the library.
                 if (editable && !isPrivate(a) && spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted &&
                     io.github.drtron1c.cloudphotos.photos.Uniquify.supports(a.currentFilename)
@@ -1031,6 +1035,10 @@ fun ViewerScreen(
                 if (spec.key != AlbumSpec.LIBRARY.key && online && !isPrivate(a)) {
                     IosMenuItem("Show in All Photos", Icons.Outlined.PhotoLibrary) { menu = false; vm.showInAllPhotos(a) }
                 }
+                // iPad: this photo in a window of its own (split screen or floating).
+                if (online && !isPrivate(a) && !inSplit && contentWidthDp() >= 600) {
+                    IosMenuItem("Open in New Window", Icons.Outlined.OpenInNew) { menu = false; openInNewWindow(context, a.id) }
+                }
                 if (a.latitude != null && a.longitude != null) {
                     IosMenuItem("Show on Map", Icons.Outlined.Map) { menu = false; mapFor = a }
                 }
@@ -1055,7 +1063,11 @@ fun ViewerScreen(
                 else IosMenuItem("Cast", Icons.Outlined.Cast) { menu = false; cast.cast(vm, a) }
                 if (online) IosMenuItem("Save to Device", Icons.Outlined.Download) { menu = false; vm.saveToDevice(listOf(a)) }
                 if (photo && online) {
-                    IosMenuItem("Use as Wallpaper", Icons.Outlined.Wallpaper) { menu = false; vm.useAsWallpaper(a) { context.startActivity(it) } }
+                    IosMenuItem("Use as Wallpaper", Icons.Outlined.Wallpaper) {
+                        menu = false
+                        // A photo that's a different shape from the screen can be extended to fit (as iOS 26 does).
+                        if (vm.wallpaperNeedsExtend(a)) vm.extendWallpaperFor = a else vm.useAsWallpaper(a) { context.startActivity(it) }
+                    }
                     IosMenuItem("Print", Icons.Outlined.Print) { menu = false; context.findActivity()?.let { vm.print(a, it) } }
                 }
                 if (photo) IosMenuItem("Use as App Icon", Icons.Outlined.Apps) { menu = false; vm.useAsAppIcon(a) }
@@ -1397,6 +1409,8 @@ private fun PhotoPage(
     onLiftSave: (MainViewModel.Lifted) -> Unit,
     onLiftDrag: (MainViewModel.Lifted) -> Boolean,
     scanQr: Boolean,
+    /** Add Sticker is offered (never for Hidden or Recently Deleted photos). */
+    stickerOk: Boolean = false,
     onLongPress: (androidx.compose.ui.geometry.Offset?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1509,6 +1523,7 @@ private fun PhotoPage(
                     onShare = { onLiftShare(lifted) },
                     onSave = { onLiftSave(lifted) },
                     onDragOut = { onLiftDrag(lifted) },
+                    onSticker = if (stickerOk) ({ vm.addSticker(lifted) }) else null,
                 )
             }
             if (map != null && textState.active) {
@@ -1887,6 +1902,7 @@ private fun VideoPage(
                     onShare = { vm.shareLifted(l) { context.startActivity(it) } },
                     onSave = { vm.saveLifted(l) },
                     onDragOut = { vm.startDragSubject(hostView, l) },
+                    onSticker = if (!asset.isHidden) ({ vm.addSticker(l) }) else null,
                 )
             }
             when {

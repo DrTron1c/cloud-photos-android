@@ -18,7 +18,7 @@ data class Memory(
     val id: String,
     val title: String,
     val subtitle: String,
-    /** "onthisday", "recent", "trip", "day", "season", "year", "person", "pet". */
+    /** "onthisday", "recent", "trip", "day", "holiday", "season", "year", "person", "pet", "made". */
     val kind: String,
     /** Photos to play, in date order. */
     val ids: List<String>,
@@ -42,6 +42,8 @@ object MemoryMaker {
         geo: Geo?,
         people: List<Pair<String, List<String>>> = emptyList(),
         pets: Map<String, List<String>> = emptyMap(),
+        /** Settings › Show Holiday Events. */
+        holidays: Boolean = true,
     ): List<Memory> {
         val photos = entries.filter { !it.video && it.date > 0 }.sortedBy { it.date }
         if (photos.isEmpty()) return emptyList()
@@ -127,11 +129,28 @@ object MemoryMaker {
             flush()
         }
 
+        // Holiday events: Christmas, New Year's Eve and Halloween, each year with enough photos.
+        val holidayDays = HashSet<LocalDate>()
+        if (holidays) {
+            for (y in byDay.keys.map { it.year }.distinct()) {
+                for ((key, title, days) in listOf(
+                    Triple("christmas", "Christmas", listOf(LocalDate.of(y, 12, 24), LocalDate.of(y, 12, 25), LocalDate.of(y, 12, 26))),
+                    Triple("newyearseve", "New Year’s Eve", listOf(LocalDate.of(y, 12, 31))),
+                    Triple("halloween", "Halloween", listOf(LocalDate.of(y, 10, 31))),
+                )) {
+                    val group = days.flatMap { byDay[it] ?: emptyList() }
+                    if (group.size < 12) continue
+                    val sub = if (days.size == 1) days[0].format(weekdayFmt) else "${days.first().dayOfMonth}–${days.last().format(dayFmt)}"
+                    memory("holiday:$key-$y", "$title $y", sub, "holiday", group)?.let { out += it; holidayDays += days }
+                }
+            }
+        }
+
         // Big days: far more photos than usual (birthdays, weddings, days out).
         val counts = byDay.values.map { it.size }.sorted()
         val median = counts[counts.size / 2]
         for ((d, group) in byDay) {
-            if (d in tripDays || group.size < max(25, median * 4)) continue
+            if (d in tripDays || d in holidayDays || group.size < max(25, median * 4)) continue
             val place = geo?.let { g -> group.firstOrNull { it.lat != null }?.let { g.nearest(it.lat!!, it.lon!!)?.name } }
             memory("day:$d", place?.let { "A Day in $it" } ?: "A Day to Remember", d.format(weekdayFmt), "day", group)?.let { out += it }
         }
@@ -157,7 +176,7 @@ object MemoryMaker {
             if (group.size >= 12) memory("pet:$kind", if (kind == "dogs") "Good Dogs" else "Cat Life", "${group.size} photos", "pet", group)?.let { out += it }
         }
 
-        val order = listOf("onthisday", "recent", "trip", "day", "person", "pet", "season", "year")
+        val order = listOf("onthisday", "recent", "trip", "day", "holiday", "person", "pet", "season", "year")
         return out.sortedWith(compareBy({ order.indexOf(it.kind) }, { -it.date }))
     }
 

@@ -1,5 +1,20 @@
 # Cloud Photos change log
 
+## Build 34 · Memories, slideshows, search, sharing, wallpapers and iPad
+- **Memories you can change** — touch and hold a memory (or ••• while it plays): Favourite, Edit Title, Save Video, Remove from Memory and Delete Memory. Favourites have their own section. Settings › Memories: Show Holiday Events (Christmas, New Year's Eve, Halloween), Show Featured Content and Reset Suggested Memories.
+- **Create Memory** — Memories › +: describe it ("beach days summer 2025", "Christmas last year", someone's name) and it's put together from your library with the same on-device search. Hidden and Recently Deleted photos are never used.
+- **Slideshows** — tap a slideshow, then Options: Themes (Classic, Ken Burns, Push, Origami, Zoom), Music (none, the three built-in tunes or your song), Repeat and Speed. Save Video makes a film of it on this device (pan and zoom, fades, its music) and adds it to your library.
+- **Search** — as you type: Top Results, and suggestions for people, places, albums, media types, memories and keywords. Filter chips (Photos, Videos, Favourites, Edited, Screenshots, With Location, Portrait). Search understands "portraits", "GIFs", "RAW" and "screen recordings".
+- **Share Options** — ••• › Share Options… (and Settings › Sharing): Location, Captions, All Photos Data, and Send As Automatic, Current or Most Compatible. With Location off, where it was taken is taken out of the copies (photos and videos) without re-encoding them. Your library isn't changed.
+- **Photo Shuffle** — a live wallpaper of your photos that changes On Tap, On Lock, Hourly or Daily. Choose Wallpaper Suggestions, Featured Photos, Favourites, people, or the photos you selected (Collections › Wallpaper Suggestions, Settings › Wallpaper, or a selection's •••). The photos are kept in the app's private storage. A photo you hide later is taken out.
+- **Extend wallpapers** — Use as Wallpaper on a photo that's a different shape from your screen offers Extend, which adds more scene round it to fill the screen. It's worked out on this device.
+- **Widget** — shows Featured Photos, Memories, On This Day, Favourites, one of your albums, a person, or Shuffle.
+- **Stickers** — touch and hold a subject, then Add Sticker. Effects: Original, Outline, Comic, Puffy and Shiny. Use them in Markup (+ › Sticker), or copy or share them (Collections › Utilities › Stickers). They're kept on this device, and never made from Hidden photos.
+- **Import from a camera or card** — Collections' ••• › Import from Camera or Card… (or Utilities › Imports). Items already in your library are marked. Import All New or a selection, then delete them from the card if you like. Imports lists what you imported.
+- **Mouse and trackpad** — right-click a photo, album or collection for its menu. Thumbnails and tiles highlight under the pointer.
+- **Open in New Window** — on tablets, a photo's ••• and touch-and-hold menus open it in a window of its own (split screen or floating).
+- **Personal or Shared Library** in the Library's sort menu too.
+
 ## Build 33 · Collections, albums and People like iOS 18 and 26
 - **Trips** — stretches of photos far from home, by year (Collections › Trips). Tap one for all its photos, touch and hold to play it as a memory.
 - **Featured Photos and Wallpaper Suggestions** — picked on this device from your library. Never screenshots, documents, Hidden or Recently Deleted, or people you've set to Never Feature.

@@ -50,6 +50,8 @@ internal fun SubjectLiftLayer(
     onShare: () -> Unit,
     onSave: () -> Unit,
     onDragOut: () -> Boolean = { false },
+    /** Add Sticker (not offered for Hidden photos). */
+    onSticker: (() -> Unit)? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val rise = remember(lifted) { Animatable(0f) }
@@ -123,8 +125,9 @@ internal fun SubjectLiftLayer(
                     pl.place(x.roundToInt(), y.roundToInt())
                 }
             }.graphicsLayer { alpha = rise.value.coerceIn(0f, 1f) },
-            items = listOf(
+            items = listOfNotNull(
                 "Copy" to { onCopy(); onDismiss() },
+                onSticker?.let { s -> "Add Sticker" to { s(); onDismiss() } },
                 "Share…" to { onShare(); onDismiss() },
                 "Save" to { onSave(); onDismiss() },
             ),

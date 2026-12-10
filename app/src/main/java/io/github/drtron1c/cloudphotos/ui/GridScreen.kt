@@ -69,6 +69,7 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -396,6 +397,10 @@ fun PhotoGrid(
                                 }
                             }
                         }
+                        // A mouse or trackpad: right-click a photo for its menu (as touch and hold).
+                        .onSecondaryClick("menu-" + list.key) { pos ->
+                            if (!selectingNow) keyAt(pos)?.let { k -> list[k]?.let { a -> peek = Peek(a, k) } }
+                        }
                         .then(
                             if (selecting) Modifier.pointerInput("swipe-" + list.key) {
                                 // In Select mode, swipe sideways across photos to select a run (iPhone style).
@@ -663,6 +668,14 @@ fun PhotoGrid(
                             IosMenu(expanded = menu, onDismiss = { menu = false }) {
                                 if (!reviewing) IosMenuItem("Show Selected", Icons.Outlined.CheckCircle) { menu = false; reviewing = true }
                                 if (chosen.size == 1) IosMenuItem("Copy", Icons.Outlined.ContentCopy) { menu = false; vm.copyToClipboard(chosen.first()); endSelection() }
+                                IosMenuItem("Share Options…", Icons.Outlined.IosShare) { menu = false; vm.shareOptionsFor = chosen.toList() }
+                                if (!hiddenHere && list.spec.kind != AlbumKind.Deleted && chosen.any { !it.isVideo && !it.isHidden }) {
+                                    IosMenuItem("Use for Photo Shuffle", Icons.Outlined.Wallpaper) {
+                                        menu = false
+                                        vm.shuffleAsk = chosen.filter { !it.isVideo && !it.isHidden }.map { it.id }
+                                        endSelection()
+                                    }
+                                }
                                 // Never for Hidden: the copies would turn up in the library.
                                 if (editable && !hiddenHere && chosen.all { !it.isHidden && io.github.drtron1c.cloudphotos.photos.Uniquify.supports(it.currentFilename) }) {
                                     IosMenuItem("Duplicate", Icons.Outlined.LibraryAdd) { menu = false; vm.duplicate(chosen) { endSelection() } }
@@ -842,6 +855,7 @@ private fun GridCell(
             .aspectRatio(1f)
             .thumbBounds(heroKey)
             .graphicsLayer { alpha = if (heroKey != null && HeroState.hidden == heroKey) 0f else 1f }
+            .hoverHighlight()
             .clickable(onClick = onClick)
             .background(if (s.aspectGrid) p.background else p.placeholder)
     ) {

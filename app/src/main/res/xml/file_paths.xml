@@ -3,4 +3,5 @@
     <cache-path name="shared" path="shared/" />
     <cache-path name="drag" path="drag/" />
     <cache-path name="lift" path="lift/" />
+    <cache-path name="stickers" path="stickers/" />
 </paths>

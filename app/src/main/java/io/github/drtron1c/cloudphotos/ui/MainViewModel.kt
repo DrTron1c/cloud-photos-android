@@ -107,6 +107,8 @@ sealed interface Route {
     data object Places : Route
     data object Similar : Route
     data object Trips : Route
+    /** Import from a camera, SD card or USB drive (as on iPad). */
+    data object Import : Route
     data class Trim(val key: String, val index: Int) : Route
 
     /** Covers the whole window (photo viewer, slideshow, editor…), even next to a sidebar. */
@@ -538,6 +540,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             settings.autoUpload = false
             // Markup's saved signatures are personal: they go with the account.
             settings.signatures = ""
+            // So are your memories' titles, the ones you made, and what the widget knows.
+            settings.memoryEdits = ""
+            settings.imports = ""
+            importItems = null
+            memoryEdits = io.github.drtron1c.cloudphotos.memories.MemoryEdits()
+            withContext(Dispatchers.IO) { io.github.drtron1c.cloudphotos.work.WidgetFeed.clear(getApplication<Application>().filesDir) }
+            prefs.edit().remove("widget_album").remove("widget_album_title").remove("widget_person_name").apply()
+            withContext(Dispatchers.IO) { io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.clear(getApplication()); Stickers.deleteAll() }
+            refreshShuffleCount()
             AutoUploadWorker.schedule(getApplication(), false, true)
             // Leave nothing of the library behind on this device.
             clearOffline()
@@ -822,6 +833,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Recently Shared (iPhone's Utilities): what you shared from here, newest first, on this device only. */
+    var recentlyShared by mutableStateOf(prefs.getString("recently_shared_ids", "")!!.split(',').filter { it.isNotBlank() })
+        private set
+
+    private fun noteShared(assets: List<Asset>) {
+        if (!settings.recentlyViewedEnabled) return
+        val ids = assets.map { it.id }
+        val next = (ids + recentlyShared.filter { it !in ids }).take(200)
+        recentlyShared = next
+        prefs.edit().putString("recently_shared_ids", next.joinToString(",")).apply()
+    }
+
+    fun recentlySharedList(): MediaList? {
+        val pos = recentlyShared.withIndex().associate { it.value to it.index }
+        return virtualList("shared-recently", "Recently Shared", "shared", order = { m -> m.sortedBy { pos[it.value.id] ?: 0 } }) { it.id in pos }
+    }
+
     fun recentlyViewedList(): MediaList? {
         val order = recentlyViewed
         val pos = order.withIndex().associate { it.value to it.index }
@@ -998,6 +1026,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun aiStatus(): String = prefs.getString(Keys.AI_STATUS, "") ?: ""
+
+    /** Search's Top Results: the newest items matching the dates, types, names and tags in [query]. */
+    fun topResults(query: String, n: Int): List<String> {
+        if (!index.ready) return emptyList()
+        val (rest, tagIds) = tagFilter(query)
+        val m = if (rest.isBlank()) null else SearchQuery.parse(rest)
+        if (m == null && tagIds == null) return emptyList()
+        return index.entries.asSequence()
+            .filter { (tagIds == null || it.id in tagIds) && (m == null || m.matches(it, zoneId)) }
+            .sortedByDescending { it.date }
+            .take(n).map { it.id }.toList()
+    }
 
     fun searchCount(query: String): Int {
         val m = SearchQuery.parse(query) ?: return 0
@@ -1372,6 +1412,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val l = onThisDayList()
                 if (l != null) openList(l) else { pendingOpen = "onthisday"; waitForIndexThenOpen() }
             }
+            else -> if (t.startsWith("photo:")) {
+                // Open in New Window: just that photo (only ever one in the library — never Hidden).
+                val id = t.removePrefix("photo:")
+                val l = idsList("window:$id", "Photo", listOf(id))
+                when {
+                    l != null && l.count > 0 -> { stack.clear(); open(Route.Viewer(l.key, 0)) }
+                    !indexMatchesLibrary -> { pendingOpen = t; waitForIndexThenOpen() }
+                    else -> toast("That photo isn't in your library")
+                }
+            }
         }
     }
 
@@ -1691,7 +1741,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearRecentlyViewed() {
         recentlyViewed = emptyList()
-        prefs.edit().remove(Keys.RECENTLY_VIEWED_IDS).apply()
+        recentlyShared = emptyList()
+        prefs.edit().remove(Keys.RECENTLY_VIEWED_IDS).remove("recently_shared_ids").apply()
     }
 
     private fun loadRecentlyViewed(): List<String> = runCatching {
@@ -1726,11 +1777,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 busy = "Preparing…"
-                val intent = graph.media.shareIntent(assets, compatible = settings.shareCompatible) { i, n ->
+                val intent = graph.media.shareIntent(assets, shareOptions()) { i, n ->
                     busy = if (n == 1) "Preparing…" else "Preparing ${i + 1} of $n…"
                 }
                 busy = null
                 expectingExternal = true
+                noteShared(assets)
                 onReady(Intent.createChooser(intent, null))
             } catch (e: CancellationException) {
                 throw e
@@ -1740,6 +1792,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Items waiting on Share Options… (the dialog shows while this is set). */
+    var shareOptionsFor by mutableStateOf<List<Asset>?>(null)
+
+    /** Share › Options as they're set now. */
+    fun shareOptions() = io.github.drtron1c.cloudphotos.photos.ShareOptions(
+        location = settings.shareLocation, captions = settings.shareCaptions, allData = settings.shareAllData, format = settings.shareFormat,
+    )
 
     /** "Use as Wallpaper" — hands the photo to Android's wallpaper (and other "Set as") choices. */
     fun useAsWallpaper(asset: Asset, onReady: (Intent) -> Unit) {
@@ -1757,6 +1817,175 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 toast(friendly(e))
             }
         }
+    }
+
+    /** Use as Wallpaper › Extend: asking whether to fill out a photo that doesn't fit the screen. */
+    var extendWallpaperFor by mutableStateOf<Asset?>(null)
+
+    /** Whether a photo's shape is far enough from the screen's that Extend would help. */
+    fun wallpaperNeedsExtend(asset: Asset): Boolean {
+        if (asset.isVideo || asset.width <= 0 || asset.height <= 0) return false
+        val dm = getApplication<Application>().resources.displayMetrics
+        val screen = dm.widthPixels.toFloat() / dm.heightPixels
+        val photo = asset.width.toFloat() / asset.height
+        return kotlin.math.abs(photo / screen - 1f) > 0.12f
+    }
+
+    /**
+     * Extend Wallpaper: the photo filled out to the screen's shape on this device (Extend's model),
+     * then handed to Android's "Set as". Nothing is saved to your library.
+     */
+    fun useAsWallpaperExtended(asset: Asset, onReady: (Intent) -> Unit) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                busy = "Extending to fit your screen…"
+                val bmp = loadForLift(asset) ?: throw java.io.IOException("Couldn't load the photo")
+                val dm = app.resources.displayMetrics
+                val out = graph.photoTools.extendTo(bmp, dm.widthPixels.toFloat() / dm.heightPixels)
+                    ?: throw java.io.IOException("Extend isn't ready")
+                val dir = File(app.cacheDir, "shared").apply { mkdirs() }
+                val file = File(dir, asset.filename.substringBeforeLast('.') + "_wallpaper.JPG")
+                withContext(Dispatchers.IO) { file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 93, it) } }
+                val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file)
+                busy = null
+                expectingExternal = true
+                onReady(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(uri, "image/jpeg").putExtra("mimeType", "image/jpeg")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        "Use as",
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                busy = null
+                toast("Couldn't extend it: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    // ---------- Photo Shuffle (live wallpaper) ----------
+
+    /** Photo Shuffle's chooser: null when closed; the selected photos' ids (or none to choose a source). */
+    var shuffleAsk by mutableStateOf<List<String>?>(null)
+
+    /** How many photos the set has, for Settings. */
+    var shuffleCount by mutableIntStateOf(0)
+        private set
+
+    fun refreshShuffleCount() {
+        shuffleCount = io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.photos(getApplication()).size
+    }
+
+    /** The photos a Photo Shuffle source means: never Hidden or Recently Deleted (they aren't in the index). */
+    fun shuffleIds(source: String, personIds: Set<String> = emptySet()): List<String> {
+        val e = index.entries.filter { !it.video }
+        val ids = when (source) {
+            "suggested" -> wallpapers
+            "featured" -> featured
+            "favourites" -> e.filter { it.favourite }.sortedByDescending { it.date }.map { it.id }
+            "people" -> e.filter { it.id in personIds }.sortedByDescending { it.date }.map { it.id }
+            else -> emptyList()
+        }
+        val have = e.mapTo(HashSet()) { it.id }
+        return ids.filter { it in have }
+    }
+
+    /**
+     * Photo Shuffle: up to 50 of [ids] made ready for the wallpaper (screen-sized, in the app's
+     * private storage), then Android's wallpaper preview to set it.
+     */
+    fun setPhotoShuffle(ids: List<String>, source: String, frequency: String, start: (Intent) -> Unit) {
+        val app = getApplication<Application>()
+        if (ids.isEmpty()) { toast("No photos for Photo Shuffle yet"); return }
+        viewModelScope.launch {
+            val dir = io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.dir(app)
+            try {
+                busy = "Getting your photos ready…"
+                val picked = if (ids.size <= 50) ids else List(50) { ids[(it * ids.size) / 50] }
+                val staged = File(app.cacheDir, "shuffle-new").apply { deleteRecursively(); mkdirs() }
+                val dm = app.resources.displayMetrics
+                val side = maxOf(dm.widthPixels, dm.heightPixels).coerceIn(1080, 3072)
+                var n = 0
+                for (id in picked) {
+                    val a = assetFor(id) ?: run {
+                        var tries = 0
+                        var x: Asset? = null
+                        while (x == null && tries < 40) { delay(100); tries++; x = assetFor(id) }
+                        x
+                    } ?: continue
+                    if (a.isHidden || a.isVideo) continue
+                    val image = a.displayImage ?: continue
+                    val result = runCatching {
+                        imageLoader.execute(
+                            coil3.request.ImageRequest.Builder(app).data(model(image)).diskCacheKey(image.checksum)
+                                .size(side).allowHardware(false).build()
+                        )
+                    }.getOrNull()
+                    val bmp = (result as? coil3.request.SuccessResult)?.image?.toBitmap() ?: continue
+                    withContext(Dispatchers.IO) {
+                        File(staged, io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.fileName(n, a.id)).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    }
+                    n++
+                    busy = "Getting your photos ready… $n of ${picked.size}"
+                }
+                if (n == 0) { toast("Couldn't get the photos"); return@launch }
+                withContext(Dispatchers.IO) {
+                    dir.listFiles()?.forEach { it.delete() }
+                    staged.listFiles()?.forEach { it.renameTo(File(dir, it.name)) }
+                    staged.deleteRecursively()
+                }
+                app.getSharedPreferences(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.PREFS, android.content.Context.MODE_PRIVATE).edit()
+                    .putString(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.FREQUENCY, frequency)
+                    .putString(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.SOURCE, source)
+                    .putString(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.ZONE, zone)
+                    .putInt(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.POSITION, -1).apply()
+                refreshShuffleCount()
+                val wm = android.app.WallpaperManager.getInstance(app)
+                val component = android.content.ComponentName(app, io.github.drtron1c.cloudphotos.work.ShuffleWallpaperService::class.java)
+                if (wm.wallpaperInfo?.component == component) {
+                    toast("Photo Shuffle updated — $n photos")
+                } else {
+                    expectingExternal = true
+                    start(
+                        Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+                            .putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast("Couldn't make Photo Shuffle: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    fun setShuffleFrequency(frequency: String) {
+        getApplication<Application>().getSharedPreferences(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putString(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.FREQUENCY, frequency).apply()
+    }
+
+    fun shuffleFrequency(): String = getApplication<Application>().getSharedPreferences(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.PREFS, android.content.Context.MODE_PRIVATE)
+        .getString(io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.FREQUENCY, "lock") ?: "lock"
+
+    /** Photo Shuffle and the widget never keep a photo that's since been hidden or deleted. */
+    private val pruneWatch = viewModelScope.launch(Dispatchers.Main) {
+        androidx.compose.runtime.snapshotFlow { if (indexMatchesLibrary && index.ready) index.entries else null }
+            .collect { entries ->
+                if (entries == null || entries.isEmpty()) return@collect
+                if (zone != io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.zone(getApplication())) return@collect
+                val ids = entries.map { it.id }
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val gone = io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.prune(getApplication(), ids)
+                        if (gone > 0) withContext(Dispatchers.Main) { refreshShuffleCount() }
+                    }
+                }
+            }
     }
 
     /** Print — Android's print screen (a printer, or Save as PDF), the photo fitted to the page. */
@@ -1854,11 +2083,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ppl = people.filter { it.person.name.isNotBlank() && it.person.feature == 0 }.map { it.person.name to it.assetIds }
             val petsNow = pets
             val usable = if (never.isEmpty()) entries else entries.filter { it.id !in never }
-            memories = withContext(Dispatchers.Default) {
+            val holidays = settings.showHolidays
+            suggestedMemories = withContext(Dispatchers.Default) {
                 runCatching {
-                    io.github.drtron1c.cloudphotos.memories.MemoryMaker.make(usable, LocalDate.now(zoneId), zoneId, geo, ppl, petsNow)
+                    io.github.drtron1c.cloudphotos.memories.MemoryMaker.make(usable, LocalDate.now(zoneId), zoneId, geo, ppl, petsNow, holidays)
                 }.getOrDefault(emptyList())
             }
+            applyMemoryEdits()
             memoriesLoading = false
             refreshFeatured()
         }
@@ -1875,6 +2106,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private fun refreshFeatured() {
+        if (!settings.showFeatured) {
+            featured = emptyList()
+            wallpapers = emptyList()
+            return
+        }
         val entries = index.entries
         val covers = memories.map { it.cover }
         val skip = HashSet<String>().apply {
@@ -1886,6 +2122,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val f = withContext(Dispatchers.Default) { io.github.drtron1c.cloudphotos.memories.Curation.featured(entries, covers, skip) }
             featured = f
+            withContext(Dispatchers.IO) { runCatching { io.github.drtron1c.cloudphotos.work.WidgetFeed.writeFeatured(getApplication<Application>().filesDir, f) } }
             wallpapers = withContext(Dispatchers.Default) { io.github.drtron1c.cloudphotos.memories.Curation.wallpapers(entries, f) }
         }
     }
@@ -1933,6 +2170,150 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun playMemory(m: io.github.drtron1c.cloudphotos.memories.Memory) {
         if (memoryList(m) == null) { toast("Still organising your library…"); return }
         open(Route.MemoryPlayer(m.id))
+    }
+
+    // ---------- Your changes to Memories (kept on this device) ----------
+
+    /** Memories as made from the library, before your changes. */
+    private var suggestedMemories: List<io.github.drtron1c.cloudphotos.memories.Memory> = emptyList()
+    var memoryEdits by mutableStateOf(io.github.drtron1c.cloudphotos.memories.MemoryEdits.decode(settings.memoryEdits))
+        private set
+
+    private fun applyMemoryEdits() {
+        val inLibrary = index.entries.mapTo(HashSet()) { it.id }
+        // Never featuring someone keeps them out of the memories you made, too.
+        val never = people.filter { it.person.feature >= 2 }.flatMapTo(HashSet()) { it.assetIds }
+        memories = memoryEdits.apply(suggestedMemories) { it in inLibrary && it !in never }
+        val forWidget = memories.map { it.title to it.cover }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { io.github.drtron1c.cloudphotos.work.WidgetFeed.writeMemories(getApplication<Application>().filesDir, forWidget) }
+        }
+    }
+
+    private fun editMemories(change: (io.github.drtron1c.cloudphotos.memories.MemoryEdits) -> io.github.drtron1c.cloudphotos.memories.MemoryEdits) {
+        memoryEdits = change(memoryEdits)
+        settings.memoryEdits = memoryEdits.encode()
+        applyMemoryEdits()
+        refreshFeatured()
+    }
+
+    fun isFavouriteMemory(id: String) = id in memoryEdits.favourites
+    val favouriteMemories: List<io.github.drtron1c.cloudphotos.memories.Memory> get() = memories.filter { it.id in memoryEdits.favourites }
+
+    fun setMemoryFavourite(m: io.github.drtron1c.cloudphotos.memories.Memory, on: Boolean) {
+        editMemories { it.favourite(m.id, on) }
+        toast(if (on) "Added to Favourite Memories" else "Removed from Favourite Memories")
+    }
+
+    /** Delete Memory: the memory goes; its photos stay in your library. */
+    fun deleteMemory(m: io.github.drtron1c.cloudphotos.memories.Memory) {
+        editMemories { it.delete(m.id) }
+        extraMemories.remove(m.id)
+        toast("Memory deleted — its photos are still in your library")
+    }
+
+    fun renameMemory(m: io.github.drtron1c.cloudphotos.memories.Memory, title: String, subtitle: String) {
+        val t = title.trim()
+        if (t.isEmpty()) return
+        editMemories { it.rename(m.id, t, subtitle.trim()) }
+    }
+
+    /** Remove from Memory: the photo stays in your library. */
+    fun removeFromMemory(m: io.github.drtron1c.cloudphotos.memories.Memory, photoId: String) {
+        editMemories { it.remove(m.id, photoId) }
+        toast("Removed from this memory — it's still in your library")
+    }
+
+    fun memoryMusicFor(m: io.github.drtron1c.cloudphotos.memories.Memory): String = memoryEdits.music[m.id] ?: settings.memoryMusic
+    fun setMemoryMusic(m: io.github.drtron1c.cloudphotos.memories.Memory, choice: String) = editMemories { it.music(m.id, choice) }
+
+    /** Settings › Reset Suggested Memories: the ones you deleted come back. */
+    fun resetSuggestedMemories() {
+        editMemories { it.resetDeleted() }
+        toast("Suggested memories reset")
+    }
+
+    /**
+     * Create Memory from a description ("trips with Anna in 2024", "beach summer 2025") — found
+     * with the same on-device search as Search, so never Hidden or Recently Deleted photos.
+     */
+    fun createMemory(description: String, done: (io.github.drtron1c.cloudphotos.memories.Memory?) -> Unit = {}) {
+        val text = description.trim()
+        if (text.isEmpty()) return
+        if (!indexMatchesLibrary) { toast("Still organising your library… ${(index.progress * 100).toInt()}%"); done(null); return }
+        viewModelScope.launch {
+            busy = "Making your memory…"
+            try {
+                val ids = idsForDescription(text)
+                val byId = index.entries.associateBy { it.id }
+                val group = ids.mapNotNull { byId[it] }.filter { !it.video }.sortedBy { it.date }
+                val picked = io.github.drtron1c.cloudphotos.memories.MemoryMaker.pick(group, 45)
+                if (picked.size < 2) {
+                    toast("Not enough photos for “$text” — try other words")
+                    done(null)
+                    return@launch
+                }
+                val zone = zoneId
+                val first = java.time.Instant.ofEpochMilli(picked.first().date).atZone(zone).toLocalDate()
+                val last = java.time.Instant.ofEpochMilli(picked.last().date).atZone(zone).toLocalDate()
+                val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault())
+                val sub = if (first == last) first.format(fmt) else first.format(fmt) + " – " + last.format(fmt)
+                val title = text.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+                val cover = picked.filter { it.favourite }.maxByOrNull { it.date } ?: picked[picked.size / 3]
+                val m = io.github.drtron1c.cloudphotos.memories.Memory(
+                    io.github.drtron1c.cloudphotos.memories.MemoryEdits.MADE + System.currentTimeMillis(), title, sub, "made",
+                    picked.map { it.id }, cover.id, System.currentTimeMillis(),
+                )
+                editMemories { it.add(m) }
+                done(m)
+                playMemory(m)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast("Couldn't make the memory: ${e.message ?: e.javaClass.simpleName}")
+                done(null)
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    /** The library photos a description means: its dates, people, words and (with Smart Search) what's in them. */
+    private suspend fun idsForDescription(text: String): List<String> {
+        val (rest, tagIds) = tagFilter(text)
+        var m = SearchQuery.parse(rest.ifBlank { "photos" }) ?: return emptyList()
+        var personIds: Set<String>? = tagIds
+        if (settings.aiPeople && m.hasPhrase) {
+            for (pp in people.filter { it.person.name.isNotBlank() }) {
+                val name = pp.person.name.lowercase()
+                val firstName = name.substringBefore(' ')
+                val words = m.phrase.split(" ")
+                val hit = when {
+                    m.phrase.contains(name) -> name
+                    firstName.length >= 3 && firstName in words -> firstName
+                    else -> null
+                }
+                if (hit != null) {
+                    personIds = personIds?.intersect(pp.assetIds.toSet()) ?: pp.assetIds.toSet()
+                    SearchQuery.parse(rest.lowercase().replace(hit, " ").ifBlank { "photos" })?.let { m = it }
+                    break
+                }
+            }
+        }
+        // Words about trips and outings are about when and where, not what's in the picture.
+        val candidates = index.entries.filter { m.matchesFilters(it, zoneId) && (personIds == null || it.id in personIds) }.map { it.id }
+        if (!m.hasPhrase) return candidates
+        val byName = index.entries.filter { m.matches(it, zoneId) && (personIds == null || it.id in personIds) }.map { it.id }
+        if (byName.isNotEmpty()) return byName
+        val textReady = settings.aiText && vision.textDone.value > 0
+        val out = LinkedHashSet<String>()
+        if (textReady) out += withContext(Dispatchers.Default) { vision.searchText(m.phrase, candidates) }
+        if (smartReady) {
+            val (ranked, confident) = smart.rank(m.phrase, candidates)
+            out += ranked.take(if (confident) 120 else 40).map { it.first }
+        }
+        // No AI search: the dates and people alone.
+        return if (out.isEmpty() && !smartReady && !textReady) candidates else out.toList()
     }
 
     fun setMemoriesNotify(on: Boolean) {
@@ -2432,6 +2813,160 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Save Video (a slideshow or a memory): its photos as a film with a gentle pan and zoom and
+     * its music, made on this device and added to your library like any new video. Never from
+     * Hidden or Recently Deleted (the film would put them in the library).
+     */
+    fun saveSlideshowVideo(list: MediaList, order: List<Int>, music: String, secondsEach: Int, kenBurns: Boolean, title: String) {
+        if (list.spec.kind == AlbumKind.Hidden || list.spec.kind == AlbumKind.Deleted) { toast(HIDDEN_STAYS); return }
+        if (offlineMode) { toast("Not available offline"); return }
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val dir = File(app.cacheDir, "movie").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+            val out = File(dir, title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "Slideshow" }.replace(' ', '_') + ".MP4")
+            try {
+                busy = "Getting the photos ready…"
+                val photos = ArrayList<File>()
+                var portrait = 0
+                for (idx in order.take(150)) {
+                    list.ensure(idx)
+                    var a = list[idx]
+                    var tries = 0
+                    while (a == null && tries < 60) { delay(100); tries++; a = list[idx] }
+                    if (a == null || a.isVideo || a.isHidden) continue
+                    val image = a.displayImage ?: continue
+                    val result = runCatching {
+                        imageLoader.execute(
+                            coil3.request.ImageRequest.Builder(app).data(model(image)).diskCacheKey(image.checksum)
+                                .size(1920).allowHardware(false).build()
+                        )
+                    }.getOrNull()
+                    val bmp = (result as? coil3.request.SuccessResult)?.image?.toBitmap() ?: continue
+                    if (bmp.height > bmp.width) portrait++
+                    val f = File(dir, "p${photos.size}.jpg")
+                    withContext(Dispatchers.IO) { f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) } }
+                    photos += f
+                    busy = "Getting the photos ready… ${photos.size}"
+                }
+                if (photos.isEmpty()) { toast("No photos to put in the video"); return@launch }
+                val musicUri = if (music == "none") null else io.github.drtron1c.cloudphotos.memories.MemorySoundtrack.uri(app, settings, music)
+                busy = "Making the video…"
+                Movies.slideshow(app, photos, musicUri, secondsEach, kenBurns, landscape = portrait * 2 <= photos.size, output = out) { p ->
+                    busy = "Making the video… ${(p * 100).toInt()}%"
+                }
+                if (canUpload) {
+                    busy = "Adding to your library…"
+                    graph.photos.upload(out, out.name, System.currentTimeMillis())
+                    toast("Video saved — it'll appear in your library shortly")
+                    afterUpload(1)
+                } else {
+                    busy = "Saving…"
+                    withContext(Dispatchers.IO) { VideoTrimmer.saveToGallery(app, out, System.currentTimeMillis()) }
+                    toast("Saved to Gallery › Cloud Photos")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast("Couldn't make the video: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                busy = null
+                dir.listFiles()?.forEach { it.delete() }
+            }
+        }
+    }
+
+    // ---------------- Import from a camera or card ----------------
+
+    /** What's on the picked camera / card (null before one is picked). */
+    var importItems by mutableStateOf<List<io.github.drtron1c.cloudphotos.ui.ImportItem>?>(null)
+        private set
+    var importScanning by mutableStateOf(false)
+        private set
+
+    fun scanForImport(tree: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            importScanning = true
+            try {
+                val have = index.entries.mapTo(HashSet()) { it.name.lowercase() + "|" + it.size }
+                val found = withContext(Dispatchers.IO) { walkTree(app, tree) }
+                importItems = found.map { (uri, meta, mime) ->
+                    val size = meta[1].toLongOrNull() ?: 0L
+                    ImportItem(uri, meta[0], size, meta[2].toLongOrNull() ?: 0L, mime, (meta[0].lowercase() + "|" + size) in have)
+                }.sortedByDescending { it.modified }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast("Couldn't read it: ${e.message ?: e.javaClass.simpleName}")
+                importItems = emptyList()
+            } finally {
+                importScanning = false
+            }
+        }
+    }
+
+    /** Uploads [items] into your library; [done] gets the ones that made it (to offer deleting them). */
+    fun importFromCard(items: List<ImportItem>, done: (List<ImportItem>) -> Unit) {
+        if (items.isEmpty()) return
+        if (!canUpload) { toast("Uploading isn't available for this account on the web"); return }
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val ok = ArrayList<ImportItem>()
+            val dir = File(app.cacheDir, "upload").apply { mkdirs() }
+            items.forEachIndexed { i, it ->
+                uploadStatus = "Importing ${i + 1} of ${items.size}…"
+                val f = File(dir, "import_" + System.nanoTime() + "_" + it.name.replace('/', '_'))
+                try {
+                    withContext(Dispatchers.IO) {
+                        app.contentResolver.openInputStream(it.uri)?.use { input -> f.outputStream().use { o -> input.copyTo(o, 256 * 1024) } }
+                            ?: throw java.io.IOException("Couldn't read ${it.name}")
+                    }
+                    graph.photos.upload(f, it.name, if (it.modified > 0) it.modified else System.currentTimeMillis())
+                    ok += it
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    toast(friendly(e))
+                } finally {
+                    f.delete()
+                }
+            }
+            // Remembered (by name and size, on this device) for Collections › Imports.
+            val stamp = System.currentTimeMillis()
+            settings.imports = (ok.map { "$stamp|" + it.name.lowercase() + "|" + it.size } + settings.imports.split('\n').filter { it.isNotBlank() })
+                .take(5000).joinToString("\n")
+            importItems = importItems?.map { x -> if (ok.any { it.uri == x.uri }) ImportItem(x.uri, x.name, x.size, x.modified, x.mime, true) else x }
+            afterUpload(ok.size)
+            if (ok.isNotEmpty()) done(ok)
+        }
+    }
+
+    /** Delete Imported Items: off the camera or card (never your library). */
+    fun deleteImported(items: List<ImportItem>) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val gone = HashSet<Uri>()
+            withContext(Dispatchers.IO) {
+                for (it in items) {
+                    if (runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, it.uri) }.getOrDefault(false)) gone += it.uri
+                }
+            }
+            importItems = importItems?.filter { it.uri !in gone }
+            toast(if (gone.size == items.size) "Deleted from the card" else "Deleted ${gone.size} of ${items.size} — the card may be read-only")
+        }
+    }
+
+    /** Collections › Imports: what you imported here, newest import first. */
+    fun importsList(): MediaList? {
+        val keys = settings.imports.split('\n').mapNotNull { line ->
+            val parts = line.split('|')
+            if (parts.size < 3) null else parts[1] + "|" + parts[2]
+        }.toSet()
+        if (keys.isEmpty()) return null
+        return virtualList("imports", "Imports", "import") { (it.name.lowercase() + "|" + it.size) in keys }
+    }
+
     // ---------------- Shared Albums: posting, comments, likes ----------------
 
     fun sharedAlbumOf(list: MediaList): SharedAlbum? =
@@ -2564,7 +3099,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             busy = "Preparing…"
             try {
                 val dir = File(app.cacheDir, "drag").apply { mkdirs() }
-                val file = graph.media.downloadCurrent(asset, dir, settings.shareCompatible)
+                val file = graph.media.downloadCurrent(asset, dir, settings.shareFormat != io.github.drtron1c.cloudphotos.photos.ShareOptions.CURRENT)
                 put(androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file), file.name)
             } catch (e: CancellationException) {
                 throw e
@@ -3019,6 +3554,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Stickers: the sheet (null = closed; "" = just looking; a name = that one picked). */
+    var stickersOpen by mutableStateOf<String?>(null)
+
+    /** Add Sticker: the lifted subject kept as a sticker on this device (never from Hidden photos). */
+    fun addSticker(l: Lifted) {
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.Default) { runCatching { Stickers.add(l.image) }.getOrNull() }
+            if (name == null) { toast("Couldn't make the sticker"); return@launch }
+            stickersOpen = name
+        }
+    }
+
+    fun shareSticker(name: String, start: (Intent) -> Unit) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val f = withContext(Dispatchers.Default) { Stickers.exportFile(app, name) } ?: return@launch
+            val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", f)
+            expectingExternal = true
+            start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+        }
+    }
+
+    fun copySticker(name: String) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val f = withContext(Dispatchers.Default) { Stickers.exportFile(app, name) } ?: return@launch
+            val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", f)
+            app.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newUri(app.contentResolver, "Sticker", uri))
+            toast("Copied")
+        }
+    }
+
     fun saveLifted(l: Lifted) {
         val app = getApplication<Application>()
         viewModelScope.launch {
@@ -3227,6 +3794,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setWidgetMode(mode: String) {
         settings.widgetMode = mode
         WidgetWorker.refreshNow(getApplication())
+    }
+
+    /** The widget shows one of your albums. */
+    fun setWidgetAlbum(album: UserAlbum) {
+        prefs.edit().putString("widget_album", album.recordName).putString("widget_album_title", album.title).apply()
+        widgetTick++
+        setWidgetMode("album")
+    }
+
+    /** The widget shows a person (their photos are noted, encrypted, for the widget). */
+    fun setWidgetPerson(pp: io.github.drtron1c.cloudphotos.ai.PersonPhotos) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                io.github.drtron1c.cloudphotos.work.WidgetFeed.writePerson(getApplication<Application>().filesDir, pp.person.name, pp.assetIds)
+            }
+            prefs.edit().putString("widget_person_name", pp.person.name).apply()
+            widgetTick++
+            setWidgetMode("person")
+        }
+    }
+
+    /** Bumped when the widget's album or person changes (so Settings shows the new one). */
+    private var widgetTick by mutableIntStateOf(0)
+    val widgetAlbumRecord: String get() = widgetTick.let { prefs.getString("widget_album", "") ?: "" }
+
+    /** The album or person the widget shows. */
+    val widgetSourceName: String get() = when (widgetTick.let { settings.widgetMode }) {
+        "album" -> prefs.getString("widget_album_title", "") ?: ""
+        "person" -> prefs.getString("widget_person_name", "") ?: ""
+        else -> ""
     }
 
     fun setLauncherName(alias: String) {
@@ -3443,6 +4040,8 @@ class SearchQuery private constructor(
     private val png: Boolean,
     private val located: Boolean,
     private val words: List<String>,
+    /** Media types worked out on this device: "portrait", "animated", "raw", "screenrec". */
+    private val types: Set<String> = emptySet(),
 ) {
     /** What's left for picture-content search, e.g. "red hat". */
     val phrase: String = words.filter { it !in STOP_WORDS }.joinToString(" ")
@@ -3455,6 +4054,7 @@ class SearchQuery private constructor(
         if (edited && !e.edited) return false
         if (png && !e.name.lowercase().endsWith(".png")) return false
         if (located && (e.lat == null || e.lon == null)) return false
+        for (t in types) if (LOCAL_TYPES[t]?.second?.invoke(e) == false) return false
         if (dateTests.isNotEmpty()) {
             val d = Instant.ofEpochMilli(e.date).atZone(zone).toLocalDate()
             if (!dateTests.all { it(d) }) return false
@@ -3486,6 +4086,7 @@ class SearchQuery private constructor(
             var edited = false
             var png = false
             var located = false
+            val types = HashSet<String>()
             val words = ArrayList<String>()
             var i = 0
             while (i < tokens.size) {
@@ -3525,6 +4126,11 @@ class SearchQuery private constructor(
                     t == "edited" || t == "edits" -> edited = true
                     t.startsWith("screenshot") -> png = true
                     t in setOf("location", "located", "places", "place", "map") -> located = true
+                    // Media types, as iPhone's search understands them.
+                    t == "portrait" || t == "portraits" -> types += "portrait"
+                    t in setOf("gif", "gifs", "animated", "animation", "animations") -> types += "animated"
+                    t == "raw" || t == "dng" -> types += "raw"
+                    t == "screen" && (next == "recording" || next == "recordings") -> { types += "screenrec"; i++ }
                     monthIndex(t) >= 0 -> month = monthIndex(t) + 1
                     else -> words += t
                 }
@@ -3545,7 +4151,7 @@ class SearchQuery private constructor(
                 val y = today.year
                 tests.add { it.year == y || (season == setOf(12, 1, 2) && it.year == y - 1 && it.monthValue == 12) }
             }
-            return SearchQuery(tests, video, fav, edited, png, located, words)
+            return SearchQuery(tests, video, fav, edited, png, located, words, types)
         }
 
         private val STOP_WORDS = setOf("in", "on", "at", "from", "during", "of", "the", "a", "an", "with", "and", "my", "me", "taken", "around", "time")
