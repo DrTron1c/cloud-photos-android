@@ -3,11 +3,18 @@
 ## Build 32 · Editing like iPhone: Clean Up, Portrait, Markup, videos and Live Photos
 - **Clean Up, Extend and Reframe** — Edit › Tools: brush over, circle or tap something to remove it; Extend adds more scene around the edges; Reframe moves the subject. Worked out entirely on this device (a one-time 28 MB model, MI-GAN, from Hugging Face) — your photos never leave it. Saved copies note in their details that Clean Up was used.
 - **Portrait** — blur the background (ƒ1.4 to ƒ16) and Natural, Studio, Contour, Stage and High-Key lighting, using the subject found on this device.
+- **Definition and Noise Reduction** — the two Adjust tools iPhone has that were missing, for photos and videos.
 - **Undo and Redo** for every change, **Auto straighten** in Crop, **Copy and Paste Edits** and **Appearance** (System, Dark or Light) in the editor's •••.
 - **Markup like iPhone** — + adds Text, Signature (kept on this device for next time), Square, Circle, Speech Bubble, Arrow, Line and Magnifier. Touch an item to pick it, drag to move it, drag its corner to resize it; Lasso picks drawings; colour, size and opacity change what's picked.
 - **Edit videos** — Video (trim, sound on or off), Adjust, Filters and Crop (turn, mirror, straighten, perspective, crop), drawn on the video as it plays and saved as a new clip. The look is the photo editor's own, worked out on this device.
 - **Live Photos** — Edit › Live: look through the motion's frames and Make Key Photo to edit that frame instead. Saved copies are still photos.
 - **Hidden stays hidden** — Edit, Trim, Paste Edits, Duplicate and Save Frame never make a copy of a Hidden photo or video (a copy would appear in the library).
+- **Spatial Scene** — ••• › Spatial Scene: the photo gains depth and shifts as you tilt (or drag), as in iOS 26. The depth is worked out on this device (a one-time 27 MB model, Depth Anything V2) — your photos never leave it. Android 13 and later.
+- **Visual Look Up** — a photo's Info names the animal, plant, flower, food, landmark or artwork in it, recognised on this device by Smart Search's model. Search the Web looks up just the name.
+- **Adjust Date & Time and Adjust Location** — in •••, a selection's ••• and Info (Adjust beside the date). Several photos move together; Revert goes back to when it was taken. Places are searched on this device.
+- **Translate** in Live Text — hands just the chosen words to your phone's translator.
+- **Cast** — with a TV or monitor connected as a second screen (Android's Cast, or a cable), the photo fills it without buttons and follows as you swipe.
+- **View Full HDR** — Settings: HDR photos and videos at their full brightness on screens that can show it (Android 14 and later).
 
 ## Build 31 · Touch and hold, filters that combine, Duplicate and Merge
 - **Touch and hold a thumbnail** — the photo comes up larger with its menu (Copy, Share…, Favourite, Show in All Photos, Add to Album, Duplicate, Hide, Delete), as on iPhone; tap the photo to open it, keep moving to drag it into another app. To select, tap Select first (then swipe, or hold and drag).

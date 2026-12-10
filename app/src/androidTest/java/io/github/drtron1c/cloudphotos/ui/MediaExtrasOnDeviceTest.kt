@@ -192,7 +192,9 @@ class MediaExtrasOnDeviceTest {
     fun givesAVideoTheEditedLook() = runBlocking {
         val source = quarterVideo()
         val out = File(dir, "look.mp4").also { it.delete() }
+        // Every kind of video effect at once: noise reduction, the colour cube, detail and vignette.
         val recipe = EditRecipe().with(Adjust.Warmth, 1f).with(Adjust.Vignette, 1f).with(Adjust.Sharpness, 0.5f)
+            .with(Adjust.Definition, 0.4f).with(Adjust.NoiseReduction, 0.5f)
         VideoEdits.export(ctx, source, out, 0, 0, VideoEdits.Edit(recipe = recipe)) {}
         val b = middleFrame(out)
         val mid = b.at(0.75f, 0.6f)

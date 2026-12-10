@@ -91,6 +91,29 @@ class Geo(citiesTsv: () -> InputStream, countriesTsv: () -> InputStream) {
         return City(names[best], countryOf[best], lats[best], lons[best])
     }
 
+    /**
+     * Towns and cities whose name starts with [query] (any word of it, accents ignored), biggest
+     * first — for Adjust Location, searched on this device. "Paris, Fr" narrows by country.
+     */
+    fun search(query: String, limit: Int = 30): List<City> {
+        val q = english(query).trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val place = q.substringBefore(',').trim()
+        val country = q.substringAfter(',', "").trim()
+        if (place.isEmpty()) return emptyList()
+        val out = ArrayList<City>()
+        // The list is biggest first, so the first matches are the ones people mean.
+        for (i in names.indices) {
+            val n = names[i].lowercase()
+            val hit = n.startsWith(place) || n.split(' ', '-').any { it.startsWith(place) }
+            if (!hit) continue
+            if (country.isNotEmpty() && !countryOf[i].lowercase().startsWith(country)) continue
+            out += City(names[i], countryOf[i], lats[i], lons[i])
+            if (out.size >= limit) break
+        }
+        return out
+    }
+
     /** "Athens, Greece"-style label for a spot, or just the country, or null far from anywhere. */
     fun label(lat: Double, lon: Double): String? {
         nearest(lat, lon)?.let { return "${it.name}, ${it.country}" }

@@ -69,6 +69,10 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.ViewInAr
+import androidx.compose.material.icons.outlined.CastConnected
+import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -254,6 +258,23 @@ fun ViewerScreen(
     var lifted by remember { mutableStateOf<MainViewModel.Lifted?>(null) }
     var menu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
+    // Cast: the photo on a TV or monitor connected as a second screen.
+    val cast = rememberCastState()
+    // Spatial Scene: on for one photo at a time (off again when you swipe away).
+    var spatial by remember { mutableStateOf<SpatialShown?>(null) }
+    var spatialAsk by remember { mutableStateOf(false) }
+    var spatialBusy by remember { mutableStateOf(false) }
+    val spatialScope = androidx.compose.runtime.rememberCoroutineScope()
+    // View Full HDR: the window shows HDR (Ultra HDR photos, HDR video) at full brightness while the viewer is open.
+    val hdrActivity = LocalContext.current.findActivity()
+    DisposableEffect(hdrActivity, vm.settings.viewFullHdr) {
+        val w = hdrActivity?.window
+        val before = w?.colorMode ?: android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+        if (w != null && android.os.Build.VERSION.SDK_INT >= 34) {
+            w.colorMode = if (vm.settings.viewFullHdr) android.content.pm.ActivityInfo.COLOR_MODE_HDR else android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+        }
+        onDispose { if (w != null && android.os.Build.VERSION.SDK_INT >= 34) w.colorMode = before }
+    }
     // The info panel: 0 down … 1 up; it follows your finger while you drag it.
     var infoT by remember { mutableFloatStateOf(0f) }
     var infoTarget by remember { mutableStateOf(false) }
@@ -273,9 +294,21 @@ fun ViewerScreen(
     val textStates = remember { HashMap<String, LiveTextState>() }
     fun textStateOf(id: String) = textStates.getOrPut(id) { LiveTextState() }
     fun isPrivate(a: Asset) = spec.kind == AlbumKind.Hidden || spec.kind == AlbumKind.Deleted || a.isHidden
+    fun startSpatial(a: Asset) {
+        if (spatialBusy) return
+        spatialBusy = true
+        spatialScope.launch {
+            val shown = vm.spatialScene(a, private = isPrivate(a))
+            spatialBusy = false
+            if (shown == null) vm.toast("Couldn't make a Spatial Scene of this photo") else spatial = shown
+        }
+    }
     var zoomedIn by remember { mutableStateOf(false) }
     // The globe button: where this was taken, on the map.
     var mapFor by remember { mutableStateOf<Asset?>(null) }
+    // ••• › Adjust Date & Time / Adjust Location.
+    var adjustDateFor by remember { mutableStateOf<Asset?>(null) }
+    var adjustPlaceFor by remember { mutableStateOf<Asset?>(null) }
     // Shared Albums: likes and comments.
     val sharedAlbum = remember(list.key) { vm.sharedAlbumOf(list) }
     var commentsOpen by remember { mutableStateOf(false) }
@@ -783,6 +816,13 @@ fun ViewerScreen(
                     )
                 }
             }
+            // Spatial Scene: the photo with depth, over its page while it's on.
+            val sp = spatial
+            if (sp != null && android.os.Build.VERSION.SDK_INT >= 33 && sp.id == list[pager.currentPage]?.id) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    SpatialSceneView(sp.photo, sp.depth)
+                }
+            }
         }
         }
         }
@@ -961,6 +1001,10 @@ fun ViewerScreen(
                 }
                 IosMenuItem("Slideshow", Icons.Outlined.Slideshow) { menu = false; vm.open(Route.Slideshow(list.key, pager.currentPage)) }
                 if (editable) IosMenuItem("Add to Album", Icons.Outlined.Collections) { menu = false; addToAlbum = a }
+                if (editable && spec.kind != AlbumKind.Deleted) {
+                    IosMenuItem("Adjust Date & Time", Icons.Outlined.CalendarMonth) { menu = false; adjustDateFor = a }
+                    IosMenuItem("Adjust Location", Icons.Outlined.Place) { menu = false; adjustPlaceFor = a }
+                }
                 IosMenuGap()
                 // Copy Edits: for copies edited in this app (their look is kept on this device).
                 val look = if (photo) remember(a.id, a.filename) { vm.recipeOf(a) } else null
@@ -976,6 +1020,13 @@ fun ViewerScreen(
                 }
                 if (a.isLive) IosMenuItem("Play Live Photo", Icons.Filled.MotionPhotosOn) { menu = false; liveTrigger++ }
                 if (photo) IosMenuItem("Text in Photo", Icons.Outlined.TextFields) { menu = false; readText(a) }
+                if (photo && spatialSceneSupported) {
+                    if (spatial?.id == a.id) IosMenuItem("Turn Off Spatial Scene", Icons.Outlined.ViewInAr) { menu = false; spatial = null }
+                    else IosMenuItem("Spatial Scene", Icons.Outlined.ViewInAr) {
+                        menu = false
+                        if (vm.spatialReady) startSpatial(a) else spatialAsk = true
+                    }
+                }
                 val h = videoHandle?.takeIf { it.assetId == a.id }
                 if (video && h != null) {
                     IosMenuItem("Playback Speed", Icons.Outlined.Speed) { menu = false; speedMenu = true }
@@ -984,6 +1035,8 @@ fun ViewerScreen(
                     if (vm.canUpload) IosMenuItem("Save Frame as Photo", Icons.Outlined.AddPhotoAlternate) { menu = false; h.saveFrame(true) }
                 }
                 IosMenuGap()
+                if (cast.casting) IosMenuItem("Stop Casting", Icons.Outlined.CastConnected) { menu = false; cast.stop() }
+                else IosMenuItem("Cast", Icons.Outlined.Cast) { menu = false; cast.cast(vm, a) }
                 if (online) IosMenuItem("Save to Device", Icons.Outlined.Download) { menu = false; vm.saveToDevice(listOf(a)) }
                 if (photo && online) {
                     IosMenuItem("Use as Wallpaper", Icons.Outlined.Wallpaper) { menu = false; vm.useAsWallpaper(a) { context.startActivity(it) } }
@@ -1106,6 +1159,33 @@ fun ViewerScreen(
     }
 
     val current = list[pager.currentPage]
+    // Spatial Scene goes off when you move to another photo.
+    LaunchedEffect(current?.id) { if (spatial != null && spatial?.id != current?.id) spatial = null }
+    if (spatialAsk) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { spatialAsk = false },
+            title = { Text("Spatial Scene") },
+            text = {
+                Text(
+                    "Spatial Scene works out how near each part of a photo is, on this device, so it shifts as you tilt. " +
+                        "It needs a one-time ${megabytes(vm.spatialDownloadSize)} download (Depth Anything V2, from Hugging Face). " +
+                        "Your photos never leave this device.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    spatialAsk = false
+                    val a = current
+                    vm.downloadEditModel("depth") { ok -> if (ok && a != null) startSpatial(a) }
+                }) { Text("Download") }
+            },
+            dismissButton = { TextButton(onClick = { spatialAsk = false }) { Text("Not Now") } },
+        )
+    }
+    // Casting follows the photo on screen.
+    LaunchedEffect(current?.id, cast.casting) { if (cast.casting) current?.let { cast.show(vm, it) } }
+    adjustDateFor?.let { a -> AdjustDateDialog(vm, listOf(a)) { adjustDateFor = null } }
+    adjustPlaceFor?.let { a -> AdjustLocationDialog(vm, listOf(a)) { adjustPlaceFor = null } }
     addToAlbum?.let { a ->
         AddToAlbumDialog(vm, listOf(a), onDismiss = { addToAlbum = null }, onDone = { addToAlbum = null })
     }
@@ -1428,6 +1508,7 @@ private fun PhotoPage(
                         context.startActivity(android.content.Intent.createChooser(send, null))
                     },
                     onAction = { f -> openDetected(context, vm, f) },
+                    onTranslate = { t -> vm.expectingExternal = true; translateText(context, t) },
                 )
             }
         }
@@ -1777,6 +1858,7 @@ private fun VideoPage(
                         context.startActivity(android.content.Intent.createChooser(send, null))
                     },
                     onAction = { f -> openDetected(context, vm, f) },
+                    onTranslate = { t -> vm.expectingExternal = true; translateText(context, t) },
                 )
             }
             frameLift?.let { l ->

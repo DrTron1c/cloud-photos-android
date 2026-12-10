@@ -228,50 +228,30 @@ object EditRender {
         val lut = ToneCurve.lut(r)
         val vib = r[Adjust.Vibrance]
         val sharp = r[Adjust.Sharpness]
-        val k = if (sharp >= 0f) sharp * 1.6f else sharp * 0.9f
+        val noise = r[Adjust.NoiseReduction].coerceAtLeast(0f)
+        val definition = r[Adjust.Definition]
+        val radius = PixelOps.definitionRadius(w, h)
+        // Worked through in bands, each with enough rows around it for the neighbourhood tools:
+        // Noise Reduction and Sharpness look one pixel around, Definition [radius] pixels.
+        val margin = (if (noise > 0f) 1 else 0) + (if (definition != 0f) PixelOps.margin(radius) else 1)
         val band = 128
-        val buf = IntArray(w * (band + 2))
-        val res = IntArray(w * band)
         var y0 = 0
         while (y0 < h) {
             check()
             val y1 = min(h, y0 + band)
-            val top = max(0, y0 - 1)
-            val bottom = min(h, y1 + 1)
+            val top = max(0, y0 - margin)
+            val bottom = min(h, y1 + margin)
             val rows = bottom - top
+            var buf = IntArray(w * rows)
             src.getPixels(buf, 0, w, 0, top, w, rows)
-            for (i in 0 until w * rows) buf[i] = tone(buf[i], lut, vib)
-            for (y in y0 until y1) {
-                val by = y - top
-                val row = by * w
-                val outRow = (y - y0) * w
-                if (k == 0f) {
-                    System.arraycopy(buf, row, res, outRow, w)
-                    continue
-                }
-                val up = if (by > 0) row - w else row
-                val down = if (by < rows - 1) row + w else row
-                for (x in 0 until w) {
-                    val c = buf[row + x]
-                    val l = buf[row + max(0, x - 1)]
-                    val rr = buf[row + min(w - 1, x + 1)]
-                    val u = buf[up + x]
-                    val d = buf[down + x]
-                    res[outRow + x] = (c and -0x1000000) or
-                        (sharpen((c shr 16) and 255, (l shr 16) and 255, (rr shr 16) and 255, (u shr 16) and 255, (d shr 16) and 255, k) shl 16) or
-                        (sharpen((c shr 8) and 255, (l shr 8) and 255, (rr shr 8) and 255, (u shr 8) and 255, (d shr 8) and 255, k) shl 8) or
-                        sharpen(c and 255, l and 255, rr and 255, u and 255, d and 255, k)
-                }
-            }
+            if (noise > 0f) buf = PixelOps.noiseReduce(buf, w, rows, noise)
+            for (i in buf.indices) buf[i] = tone(buf[i], lut, vib)
+            val res = if (sharp == 0f && definition == 0f) buf.copyOfRange((y0 - top) * w, (y1 - top) * w)
+            else PixelOps.detail(buf, w, rows, y0 - top, y1 - top, definition, radius, sharp)
             out.setPixels(res, 0, w, 0, y0, w, y1 - y0)
             y0 = y1
         }
         return out
-    }
-
-    private fun sharpen(c: Int, l: Int, r: Int, u: Int, d: Int, k: Float): Int {
-        val blur = (l + r + u + d) / 4f
-        return (c + k * (c - blur)).roundToInt().coerceIn(0, 255)
     }
 
     /** The tone curve and vibrance on one colour (also built into videos' colour cube). */

@@ -1352,6 +1352,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------- Adjust Date & Time, Adjust Location ----------------
+
+    /**
+     * Adjust Date & Time (as on iPhone): [first] gets [toMs]; with several picked, the others move
+     * by the same amount so their spacing stays. The photos move to their new place in the library.
+     */
+    fun adjustDate(picked: List<Asset>, first: Asset, toMs: Long, done: () -> Unit = {}) {
+        val delta = toMs - first.date
+        if (delta == 0L) { done(); return }
+        batch(picked.filter { !it.isDeleted }, { afterDateChange(); done() }) { a ->
+            val updated = graph.photos.setDate(a, a.date + delta)
+            forEachListContaining(a.id) { it.update(updated) }
+            index.update(updated)
+        }
+    }
+
+    /** Revert (Adjust Date & Time): back to when it was really taken. */
+    fun revertDate(picked: List<Asset>, done: () -> Unit = {}) {
+        val todo = picked.filter { it.takenDate > 0 && it.takenDate != it.date && !it.isDeleted }
+        if (todo.isEmpty()) { done(); return }
+        batch(todo, { afterDateChange(); done() }) { a ->
+            val updated = graph.photos.setDate(a, a.takenDate)
+            forEachListContaining(a.id) { it.update(updated) }
+            index.update(updated)
+        }
+    }
+
+    private fun afterDateChange() {
+        toast("Date and time adjusted")
+        // Lists are in date order: load them again so the photos sit in their new place.
+        refreshAll()
+    }
+
+    /** Adjust Location (as on iPhone): where the picked photos were taken. */
+    fun adjustLocation(picked: List<Asset>, lat: Double, lon: Double, done: () -> Unit = {}) {
+        batch(picked.filter { !it.isDeleted }, { toast("Location adjusted"); done() }) { a ->
+            val updated = graph.photos.setLocation(a, lat, lon)
+            forEachListContaining(a.id) { it.update(updated) }
+            index.update(updated)
+        }
+    }
+
     // ---------------- bursts ----------------
 
     /** Every shot iCloud lists under Bursts, by burst (loaded the first time a burst photo is opened). */
@@ -1400,7 +1442,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         removeEverywhere(assets, except = AlbumSpec.RECENTLY_DELETED)
         index.remove(assets.map { it.id }.toSet())
         // Smart Search, People and Text never keep or search anything in Recently Deleted.
-        viewModelScope.launch { smart.forget(assets.map { it.id }.toSet()); vision.forget(assets.map { it.id }.toSet()); graph.subjects.forget(assets.map { it.id }.toSet()) }
+        viewModelScope.launch { smart.forget(assets.map { it.id }.toSet()); vision.forget(assets.map { it.id }.toSet()); graph.subjects.forget(assets.map { it.id }.toSet()); graph.spatial.forget(assets.map { it.id }.toSet()) }
         listFor(AlbumSpec.RECENTLY_DELETED)?.refresh()
         done()
     }) { a -> graph.photos.setDeleted(a, true) }
@@ -1498,7 +1540,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             removeEverywhere(assets, except = AlbumSpec.HIDDEN)
             index.remove(assets.map { it.id }.toSet())
             // …or in Hidden.
-            viewModelScope.launch { smart.forget(assets.map { it.id }.toSet()); vision.forget(assets.map { it.id }.toSet()); graph.subjects.forget(assets.map { it.id }.toSet()) }
+            viewModelScope.launch { smart.forget(assets.map { it.id }.toSet()); vision.forget(assets.map { it.id }.toSet()); graph.subjects.forget(assets.map { it.id }.toSet()); graph.spatial.forget(assets.map { it.id }.toSet()) }
             listFor(AlbumSpec.HIDDEN)?.refresh()
         } else {
             listFor(AlbumSpec.HIDDEN)?.removeAll(assets.map { it.id }.toSet())
@@ -1931,6 +1973,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun namesIn(assetId: String): List<String> = if (settings.aiPeople) vision.namesIn(assetId) else emptyList()
     fun facesIn(assetId: String): List<io.github.drtron1c.cloudphotos.ai.FaceIn> = if (settings.aiPeople) vision.facesIn(assetId) else emptyList()
+
+    private val lookUpper by lazy { io.github.drtron1c.cloudphotos.ai.LookUp(smart) }
+
+    /**
+     * Visual Look Up for a photo (Smart Search's model, on this device), or null when there's
+     * nothing to name. Never for Hidden or Recently Deleted photos.
+     */
+    suspend fun lookUp(asset: Asset): io.github.drtron1c.cloudphotos.ai.LookUpResult? {
+        if (!smartReady || asset.isHidden || asset.isDeleted || asset.isVideo) return null
+        return runCatching { lookUpper.find(asset.id) }.getOrNull()
+    }
 
     fun setAiPeople(on: Boolean) {
         settings.aiPeople = on
@@ -2545,6 +2598,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val subjects get() = graph.subjects
+
+    // ---------------- Spatial Scene ----------------
+
+    val spatialReady get() = graph.spatial.ready
+    val spatialDownloadSize get() = graph.spatial.pack.downloadSize
+
+    /**
+     * A photo ready to show as a Spatial Scene: the picture and how near each part is (worked out
+     * on this device; kept in memory only, and not even that for Hidden or Recently Deleted photos).
+     */
+    suspend fun spatialScene(asset: Asset, private: Boolean): SpatialShown? {
+        if (!graph.spatial.ready || asset.isVideo || asset.isGif) return null
+        return runCatching {
+            val bmp = loadForLift(asset) ?: return@runCatching null
+            val depth = graph.spatial.depth(asset.id, bmp, remember = !private) ?: return@runCatching null
+            SpatialShown(asset.id, bmp, depth)
+        }.onFailure { if (it is CancellationException) throw it; android.util.Log.w("SPATIAL", "couldn't: ${it.javaClass.simpleName}") }
+            .getOrNull()
+    }
     /** Asking (once) whether to download the subject-lifting model. */
     var liftAsk by mutableStateOf(false)
     val subjectLiftReady get() = graph.subjects.ready
@@ -2668,8 +2740,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Downloads the editor's [kind] model ("tools" = Clean Up, "subject" = subjects), once. */
     fun downloadEditModel(kind: String, done: (Boolean) -> Unit) {
         viewModelScope.launch {
-            val pack = if (kind == "tools") graph.photoTools.pack else graph.subjects.pack
-            if (kind != "tools") settings.subjectLiftAsked = true
+            val pack = when (kind) {
+                "tools" -> graph.photoTools.pack
+                "depth" -> graph.spatial.pack
+                else -> graph.subjects.pack
+            }
+            if (kind == "subject") settings.subjectLiftAsked = true
             busy = "Downloading (${megabytes(pack.downloadSize)}, once)…"
             val ok = pack.download(http)
             busy = null
@@ -3277,3 +3353,6 @@ class SearchQuery private constructor(
         }
     }
 }
+
+/** A photo shown as a Spatial Scene: the picture, and how near each part of it is. */
+class SpatialShown(val id: String, val photo: Bitmap, val depth: io.github.drtron1c.cloudphotos.ai.DepthMap)

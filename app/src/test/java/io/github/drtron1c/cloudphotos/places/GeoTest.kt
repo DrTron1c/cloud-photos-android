@@ -21,6 +21,19 @@ class GeoTest {
     }
 
     @Test
+    fun findsPlacesByName() {
+        val paris = geo.search("pari")
+        assertEquals("Paris", paris.first().name)
+        assertEquals("France", paris.first().country)
+        assertEquals("Thessaloniki", geo.search("thessalon").first().name)
+        // "Name, country" narrows it; accents don't matter.
+        val ontario = geo.search("london, can")
+        assertEquals("Canada", ontario.first().country)
+        assertEquals("Sao Paulo", geo.search("são paulo").first().name)
+        assertEquals(0, geo.search("   ").size)
+    }
+
+    @Test
     fun farFromAnyTownIsUnnamed() {
         assertNull(geo.nearest(0.0, -30.0))                                    // mid-Atlantic
         assertEquals("Athens, Greece", geo.label(37.9755, 23.7348))

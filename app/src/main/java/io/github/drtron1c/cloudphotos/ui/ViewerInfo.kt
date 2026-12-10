@@ -33,6 +33,11 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Pets
+import androidx.compose.material.icons.outlined.LocalFlorist
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -197,6 +202,10 @@ internal fun InfoPanel(
             delay(900)
         }
     }
+    var lookingUp by remember(asset.id) { mutableStateOf<io.github.drtron1c.cloudphotos.ai.LookUpResult?>(null) }
+    var adjustingDate by remember(asset.id) { mutableStateOf(false) }
+    lookingUp?.let { f -> LookUpCard(f) { lookingUp = null } }
+    if (adjustingDate) AdjustDateDialog(vm, listOf(asset)) { adjustingDate = false }
     Box(modifier.verticalScroll(rememberScrollState())) {
         Column(
             Modifier.align(Alignment.TopCenter).widthIn(max = 680.dp).fillMaxWidth()
@@ -273,8 +282,36 @@ internal fun InfoPanel(
                 Spacer(Modifier.height(14.dp))
             }
 
-            // Date
-            Text(infoDate(asset.date), color = p.label, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            // Visual Look Up: what the photo shows (worked out on this device).
+            val found by produceState<io.github.drtron1c.cloudphotos.ai.LookUpResult?>(null, asset.id) { value = vm.lookUp(asset) }
+            found?.let { f ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardBg)
+                        .clickable(onClickLabel = "Look up ${f.name}") { lookingUp = f }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(lookUpIcon(f.kind), null, tint = p.accent, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Look Up", color = p.secondaryLabel, fontSize = 12.sp)
+                        Text(f.name, color = p.label, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Text(f.kind, color = p.secondaryLabel, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
+            // Date (Adjust, as in iPhone's Info).
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(infoDate(asset.date), color = p.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                if (editable && !asset.isDeleted) {
+                    Text(
+                        "Adjust", color = p.accent, fontSize = 15.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { adjustingDate = true }.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
 
             // The camera and the file
@@ -426,5 +463,44 @@ internal fun TagsEditor(vm: MainViewModel, id: String) {
             if (keyword.isNotBlank()) IconButton(onClick = { add() }) { Icon(Icons.Filled.Add, "Add keyword", tint = p.accent) }
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+    )
+}
+
+private fun lookUpIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
+    "Animal" -> Icons.Outlined.Pets
+    "Plant" -> Icons.Outlined.LocalFlorist
+    "Food" -> Icons.Outlined.Restaurant
+    "Landmark" -> Icons.Outlined.AccountBalance
+    else -> Icons.Outlined.Palette
+}
+
+/**
+ * Look Up's card: what it is, and a web search for more — only if you ask (just the name is
+ * searched for; the photo never leaves the device).
+ */
+@Composable
+private fun LookUpCard(f: io.github.drtron1c.cloudphotos.ai.LookUpResult, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(lookUpIcon(f.kind), null, tint = p.accent) },
+        title = { Text(f.name) },
+        text = {
+            Text(
+                "${f.kind} · recognised on this device (${(f.confidence * 100).toInt()}% sure). " +
+                    "Search the Web looks up just the name — your photo isn't sent anywhere.",
+                color = p.secondaryLabel,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                val uri = android.net.Uri.parse("https://duckduckgo.com/?q=" + android.net.Uri.encode(f.name))
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+            }) { Text("Search the Web") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        containerColor = p.background,
     )
 }

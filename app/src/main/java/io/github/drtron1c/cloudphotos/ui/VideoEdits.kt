@@ -62,6 +62,9 @@ object VideoEdits {
     /** Side of the colour lookup cube. */
     private const val CUBE = 33
 
+    /** The adjustments that look at neighbouring pixels (drawn by [DetailEffect], not the colour cube). */
+    private val SPATIAL = setOf(Adjust.Sharpness, Adjust.Definition, Adjust.NoiseReduction, Adjust.Vignette)
+
     /**
      * The edit as Media3 video effects, for frames [w]×[h] (upright, as they're decoded; only their
      * shape matters). In the photo editor's order: turn, mirror, straighten and perspective, crop,
@@ -84,11 +87,15 @@ object VideoEdits {
         if (edit.cropped) out += Crop(c[0] * 2f - 1f, c[2] * 2f - 1f, 1f - c[3] * 2f, 1f - c[1] * 2f)
         if (edit.looks) {
             val r = edit.recipe
-            val colourOnly = r.copy(values = r.values - Adjust.Sharpness - Adjust.Vignette)
+            // Noise Reduction first, then the colour look, then the detail and the vignette.
+            val noise = r[Adjust.NoiseReduction].coerceAtLeast(0f)
+            if (noise > 0f) out += DetailEffect(noise = noise)
+            val colourOnly = r.copy(values = r.values - SPATIAL)
             if (!colourOnly.isOriginal) out += SingleColorLut.createFromCube(cube(colourOnly))
             val sharp = r[Adjust.Sharpness]
+            val definition = r[Adjust.Definition]
             val vig = r[Adjust.Vignette]
-            if (sharp != 0f || vig != 0f) out += FinishEffect(sharp, vig)
+            if (sharp != 0f || definition != 0f || vig != 0f) out += DetailEffect(sharp = sharp, definition = definition, vignette = vig)
         }
         return out
     }
@@ -214,21 +221,38 @@ object VideoEdits {
     }
 }
 
-/** Sharpness and vignette on video frames, the same sums as the photo editor's. */
+/**
+ * The neighbourhood adjustments on video frames, the same sums as the photo editor's (PixelOps):
+ * Noise Reduction on its own (before the colour look), or Sharpness, Definition and Vignette.
+ */
 @OptIn(UnstableApi::class)
-private class FinishEffect(private val sharp: Float, private val vignette: Float) : GlEffect {
-    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = FinishProgram(useHdr, sharp, vignette)
+private class DetailEffect(
+    private val noise: Float = 0f,
+    private val sharp: Float = 0f,
+    private val definition: Float = 0f,
+    private val vignette: Float = 0f,
+) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
+        DetailProgram(useHdr, noise, sharp, definition, vignette)
 }
 
 @OptIn(UnstableApi::class)
-private class FinishProgram(useHdr: Boolean, sharp: Float, private val vignette: Float) : BaseGlShaderProgram(useHdr, 1) {
+private class DetailProgram(
+    useHdr: Boolean,
+    private val noise: Float,
+    sharp: Float,
+    definition: Float,
+    private val vignette: Float,
+) : BaseGlShaderProgram(useHdr, 1) {
     private val amount = if (sharp >= 0f) sharp * 1.6f else sharp * 0.9f
+    private val lift = definition * 0.8f
     private val program: GlProgram = try {
-        GlProgram(VERTEX, FRAGMENT)
+        GlProgram(VERTEX, if (noise > 0f) NOISE else DETAIL)
     } catch (e: GlUtil.GlException) {
         throw VideoFrameProcessingException(e)
     }
     private var frame = floatArrayOf(1f, 1f)
+    private var radius = 1f
 
     init {
         // The frame drawn over the whole of −1…1.
@@ -237,6 +261,7 @@ private class FinishProgram(useHdr: Boolean, sharp: Float, private val vignette:
 
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         frame = floatArrayOf(inputWidth.toFloat(), inputHeight.toFloat())
+        radius = PixelOps.definitionRadius(inputWidth, inputHeight).toFloat()
         return Size(inputWidth, inputHeight)
     }
 
@@ -245,9 +270,15 @@ private class FinishProgram(useHdr: Boolean, sharp: Float, private val vignette:
             program.use()
             program.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
             program.setFloatsUniform("uTexel", floatArrayOf(1f / frame[0], 1f / frame[1]))
-            program.setFloatsUniform("uSize", frame)
-            program.setFloatUniform("uSharp", amount)
-            program.setFloatUniform("uVignette", vignette)
+            if (noise > 0f) {
+                program.setFloatUniform("uNoise", noise)
+            } else {
+                program.setFloatsUniform("uSize", frame)
+                program.setFloatUniform("uSharp", amount)
+                program.setFloatUniform("uDefinition", lift)
+                program.setFloatUniform("uRadius", radius)
+                program.setFloatUniform("uVignette", vignette)
+            }
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (e: GlUtil.GlException) {
@@ -273,9 +304,41 @@ void main() {
   vTexSamplingCoord = vec2(aFramePosition.x * 0.5 + 0.5, aFramePosition.y * 0.5 + 0.5);
 }
 """
-        // Sharpen: the pixel pushed away from its four neighbours' average; vignette: towards black
-        // (or white) from 45% of the way to the corners, as the photo editor's radial gradient.
-        const val FRAGMENT = """
+        // Noise Reduction: towards the average of the 3×3 neighbours of similar brightness.
+        const val NOISE = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uTexSampler;
+uniform vec2 uTexel;
+uniform float uNoise;
+varying vec2 vTexSamplingCoord;
+float luma(vec3 c) { return dot(c, vec3(0.30078, 0.58594, 0.11328)); }
+void main() {
+  vec2 p = vTexSamplingCoord;
+  vec4 c = texture2D(uTexSampler, p);
+  float lc = luma(c.rgb);
+  float sigma = (6.0 + 30.0 * uNoise) / 255.0;
+  vec3 sum = vec3(0.0);
+  float sw = 0.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      vec3 n = texture2D(uTexSampler, p + vec2(float(dx), float(dy)) * uTexel).rgb;
+      float d = luma(n) - lc;
+      float wt = exp(-(d * d) / (2.0 * sigma * sigma));
+      sum += wt * n;
+      sw += wt;
+    }
+  }
+  gl_FragColor = vec4(mix(c.rgb, sum / sw, uNoise), c.a);
+}
+"""
+        // Sharpness (against the four neighbours) and Definition (brightness against the square
+        // around it) added together, then the vignette: towards black (or white) from 45% of the
+        // way to the corners, as the photo editor's radial gradient.
+        const val DETAIL = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -285,15 +348,26 @@ uniform sampler2D uTexSampler;
 uniform vec2 uTexel;
 uniform vec2 uSize;
 uniform float uSharp;
+uniform float uDefinition;
+uniform float uRadius;
 uniform float uVignette;
 varying vec2 vTexSamplingCoord;
+float luma(vec3 c) { return dot(c, vec3(0.30078, 0.58594, 0.11328)); }
 void main() {
   vec2 p = vTexSamplingCoord;
   vec4 c = texture2D(uTexSampler, p);
   vec3 rgb = c.rgb;
-  vec3 blur = (texture2D(uTexSampler, p + vec2(uTexel.x, 0.0)).rgb + texture2D(uTexSampler, p - vec2(uTexel.x, 0.0)).rgb
+  vec3 near = (texture2D(uTexSampler, p + vec2(uTexel.x, 0.0)).rgb + texture2D(uTexSampler, p - vec2(uTexel.x, 0.0)).rgb
     + texture2D(uTexSampler, p + vec2(0.0, uTexel.y)).rgb + texture2D(uTexSampler, p - vec2(0.0, uTexel.y)).rgb) * 0.25;
-  rgb = clamp(rgb + uSharp * (rgb - blur), 0.0, 1.0);
+  rgb += uSharp * (c.rgb - near);
+  float around = 0.0;
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      around += luma(texture2D(uTexSampler, p + vec2(float(i), float(j)) * uTexel * (uRadius * 0.5)).rgb);
+    }
+  }
+  rgb += vec3(uDefinition * (luma(c.rgb) - around / 25.0));
+  rgb = clamp(rgb, 0.0, 1.0);
   float t = length((p - 0.5) * uSize) / (0.5 * length(uSize));
   float a = clamp((t - 0.45) / 0.55, 0.0, 1.0) * abs(uVignette) * 0.75;
   vec3 edge = uVignette > 0.0 ? vec3(0.0) : vec3(1.0);

@@ -4,8 +4,8 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-/** iPhone's Adjust tools, in its order (Auto sets several of these at once). */
-enum class Adjust(val title: String) {
+/** iPhone's Adjust tools, in its order (Auto sets several of these at once); [min] is the dial's low end. */
+enum class Adjust(val title: String, val min: Float = -1f) {
     Exposure("Exposure"),
     Brilliance("Brilliance"),
     Highlights("Highlights"),
@@ -18,6 +18,8 @@ enum class Adjust(val title: String) {
     Warmth("Warmth"),
     Tint("Tint"),
     Sharpness("Sharpness"),
+    Definition("Definition"),
+    NoiseReduction("Noise Reduction", min = 0f),
     Vignette("Vignette"),
 }
 
@@ -47,7 +49,10 @@ data class EditRecipe(
 
     /** Needs the per-pixel pass (tone curve, vibrance or sharpening), not just a colour matrix. */
     val needsPixels: Boolean
-        get() = listOf(Adjust.Brilliance, Adjust.Highlights, Adjust.Shadows, Adjust.Brightness, Adjust.BlackPoint, Adjust.Vibrance, Adjust.Sharpness)
+        get() = listOf(
+            Adjust.Brilliance, Adjust.Highlights, Adjust.Shadows, Adjust.Brightness, Adjust.BlackPoint, Adjust.Vibrance,
+            Adjust.Sharpness, Adjust.Definition, Adjust.NoiseReduction,
+        )
             .any { this[it] != 0f }
 
     fun encode(): String = buildString {

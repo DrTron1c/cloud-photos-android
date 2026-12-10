@@ -53,6 +53,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.Slideshow
@@ -183,6 +185,9 @@ fun PhotoGrid(
     var menu by remember { mutableStateOf(false) }
     var addToAlbum by remember { mutableStateOf<List<Asset>?>(null) }
     var addToShared by remember { mutableStateOf<List<Asset>?>(null) }
+    // ••• › Adjust Date & Time / Adjust Location for the picked items (earliest first).
+    var adjustDates by remember { mutableStateOf<List<Asset>?>(null) }
+    var adjustPlaces by remember { mutableStateOf<List<Asset>?>(null) }
     // "Show Selected" (iOS 27): look over just what you've picked, and untick any you don't want.
     var reviewing by remember { mutableStateOf(false) }
     var askHide by remember { mutableStateOf(false) }
@@ -671,6 +676,10 @@ fun PhotoGrid(
                                     }
                                 }
                                 if (editable) IosMenuItem("Add to Album", Icons.Outlined.Collections) { menu = false; addToAlbum = chosen }
+                                if (editable && list.spec.kind != AlbumKind.Deleted) {
+                                    IosMenuItem("Adjust Date & Time", Icons.Outlined.CalendarMonth) { menu = false; adjustDates = chosen.sortedBy { it.date } }
+                                    IosMenuItem("Adjust Location", Icons.Outlined.Place) { menu = false; adjustPlaces = chosen.sortedBy { it.date } }
+                                }
                                 if (vm.sharedAlbums.any { it.canPost } && !hiddenHere) {
                                     IosMenuItem("Add to Shared Album", Icons.Outlined.Group) { menu = false; addToShared = chosen }
                                 }
@@ -735,6 +744,8 @@ fun PhotoGrid(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+    adjustDates?.let { assets -> AdjustDateDialog(vm, assets) { adjustDates = null; endSelection() } }
+    adjustPlaces?.let { assets -> AdjustLocationDialog(vm, assets) { adjustPlaces = null; endSelection() } }
     addToAlbum?.let { assets ->
         AddToAlbumDialog(vm, assets, onDismiss = { addToAlbum = null }, onDone = { addToAlbum = null; endSelection() })
     }

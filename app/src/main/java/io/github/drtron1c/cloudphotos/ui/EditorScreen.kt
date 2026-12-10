@@ -62,6 +62,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.Texture
+import androidx.compose.material.icons.outlined.Grain
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -340,8 +342,10 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
         val s = portraited ?: return@LaunchedEffect
         shaped = withContext(Dispatchers.Default) { EditRender.geometry(s, geometry) }
     }
-    val pixelKey = listOf(Adjust.Brilliance, Adjust.Highlights, Adjust.Shadows, Adjust.Brightness, Adjust.BlackPoint, Adjust.Vibrance, Adjust.Sharpness)
-        .map { recipe[it] }
+    val pixelKey = listOf(
+        Adjust.Brilliance, Adjust.Highlights, Adjust.Shadows, Adjust.Brightness, Adjust.BlackPoint, Adjust.Vibrance,
+        Adjust.Sharpness, Adjust.Definition, Adjust.NoiseReduction,
+    ).map { recipe[it] }
     LaunchedEffect(shaped, pixelKey) {
         val s = shaped ?: return@LaunchedEffect
         val r = recipe
@@ -714,7 +718,7 @@ fun EditorScreen(vm: MainViewModel, asset: Asset, onClose: () -> Unit) {
                     Spacer(Modifier.height(6.dp))
                     if (a != null) {
                         DialValue((value * 100).roundToInt().toString(), value != 0f)
-                        ToolDial(value = value, min = -1f, max = 1f, tick = 0.05f) { recipe = recipe.with(a, it); autoBefore = null }
+                        ToolDial(value = value, min = a.min, max = 1f, tick = 0.05f) { recipe = recipe.with(a, it); autoBefore = null }
                     } else {
                         Text(
                             if (autoBefore != null) "Auto is on — tap again to turn it off." else "Tap to improve the photo automatically.",
@@ -1157,6 +1161,8 @@ private fun adjustIcon(a: Adjust): ImageVector = when (a) {
     Adjust.Warmth -> Icons.Outlined.Thermostat
     Adjust.Tint -> Icons.Outlined.Colorize
     Adjust.Sharpness -> Icons.Outlined.Details
+    Adjust.Definition -> Icons.Outlined.Texture
+    Adjust.NoiseReduction -> Icons.Outlined.Grain
     Adjust.Vignette -> Icons.Outlined.Vignette
 }
 

@@ -56,6 +56,7 @@ object Keys {
     const val UPLOAD_NOW_UNTIL = "upload_now_until"
     const val SHOW_HIDDEN_ALBUM = "show_hidden_album"
     const val SHOW_RATINGS = "show_rating_controls"
+    const val FULL_HDR = "view_full_hdr"
     const val COLLECTIONS_ORDER = "collections_order"
     const val COLLECTIONS_COLLAPSED = "collections_collapsed"
     const val COLLECTIONS_GRID = "collections_grid"
@@ -156,6 +157,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var showHiddenAlbum by bool(Keys.SHOW_HIDDEN_ALBUM, true)
     /** Settings › Show Rating Controls (iOS 27): the stars in Info and the rating filter. */
     var showRatings by bool(Keys.SHOW_RATINGS, true)
+    /** Settings › View Full HDR (as on iPhone): HDR photos and videos at their full brightness where the screen can. */
+    var viewFullHdr by bool(Keys.FULL_HDR, true)
     /** "captured" (Date Captured, as iPhone's default) or "added" (Recently Added). */
     var librarySort by str(Keys.LIBRARY_SORT, "captured")
     /** Pinned Collections at the top of Collections, in order (as on iPhone; Modify changes them). */

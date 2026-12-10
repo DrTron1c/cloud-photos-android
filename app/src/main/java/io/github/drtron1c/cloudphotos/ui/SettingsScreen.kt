@@ -445,6 +445,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Divider()
                 ToggleRow("Show Rating Controls", "Stars in a photo's Info, and the rating filter", s.showRatings) { s.showRatings = it }
                 Divider()
+                ToggleRow(
+                    "View Full HDR", "HDR photos and videos at their full brightness, on screens that can show it (Android 14 and later)",
+                    s.viewFullHdr,
+                ) { s.viewFullHdr = it }
+                Divider()
                 ToggleRow("Recently Viewed album", "Keep a list of what you've opened (on this device only)", s.recentlyViewedEnabled) {
                     s.recentlyViewedEnabled = it
                     if (!it) vm.clearRecentlyViewed()

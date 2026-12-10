@@ -51,3 +51,14 @@ object InpaintPins {
     const val EXACT = true
     const val SHA = "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b"
 }
+
+object DepthPins {
+    /** Depth Anything V2 Small, 8-bit ONNX (Apache 2.0), for Spatial Scene. */
+    const val REPO = "onnx-community/depth-anything-v2-small"
+    const val REV = "f7421df0cc30f121782ab050d42f0a423291dcde"
+    const val FILE = "onnx/model_int8.onnx"
+    /** About 27.3 MB (Hugging Face shows it rounded): checked by its fingerprint instead. */
+    const val SIZE = 27_300_000L
+    const val EXACT = false
+    const val SHA = "01aa7a23de3f4a0ee1a2bb9997e6918104c85a9f95dea46d27b9b3fb0c6b9001"
+}

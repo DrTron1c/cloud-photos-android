@@ -165,6 +165,7 @@ fun LiveTextLayer(
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
     onAction: (DataDetectors.Found) -> Unit = {},
+    onTranslate: (String) -> Unit = {},
 ) {
     val p = LocalPalette.current
     // Links, email addresses and phone numbers in the text: offered as buttons, as on iPhone.
@@ -247,6 +248,7 @@ fun LiveTextLayer(
                         act + listOf(
                             "Copy" to { onCopy(map.text(current)); state.clear() },
                             "Select All" to { state.selection = map.all() },
+                            "Translate" to { onTranslate(map.text(current)) },
                             "Share" to { onShare(map.text(current)) },
                         )
                     },
@@ -261,7 +263,7 @@ fun LiveTextLayer(
         ) {
             SelectionMenu(
                 Modifier,
-                listOf("Copy All" to { onCopy(map.text(map.all())); state.clear() }) +
+                listOf("Copy All" to { onCopy(map.text(map.all())); state.clear() }, "Translate" to { onTranslate(map.text(map.all())) }) +
                     found.distinctBy { it.value }.take(3).map { f -> f.label.take(32) to { onAction(f) } } +
                     listOf("Done" to { state.clear() }),
             )
@@ -303,5 +305,31 @@ fun LiveTextButton(on: Boolean, modifier: Modifier, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Outlined.TextFields, if (on) "Hide text" else "Show text in photo", tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+/**
+ * Translate (Live Text): hands just the chosen words to the phone's translator — its on-device
+ * one where it has one — the photo itself never leaves the app. Falls back to the apps that
+ * offer to process selected text (Google Translate's "Translate", for instance).
+ */
+fun translateText(context: android.content.Context, text: String) {
+    val t = android.content.Intent(android.content.Intent.ACTION_TRANSLATE)
+        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(t)
+        return
+    } catch (_: android.content.ActivityNotFoundException) {
+    } catch (_: SecurityException) {
+    }
+    val process = android.content.Intent(android.content.Intent.ACTION_PROCESS_TEXT)
+        .setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_PROCESS_TEXT, text)
+        .putExtra(android.content.Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+    try {
+        context.startActivity(android.content.Intent.createChooser(process, "Translate with").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: android.content.ActivityNotFoundException) {
+        android.widget.Toast.makeText(context, "No translation app on this phone", android.widget.Toast.LENGTH_SHORT).show()
     }
 }

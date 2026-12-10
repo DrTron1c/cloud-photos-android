@@ -405,6 +405,19 @@ open class PhotosApi(
     suspend fun expunge(asset: Asset): Asset =
         asset.copy(changeTag = updateAsset(asset, flag("isExpunged", true)))
 
+    /** Adjust Date & Time: the date and time the photo is shown under (iPhone keeps the original too). */
+    suspend fun setDate(asset: Asset, dateMs: Long): Asset {
+        val fields = JSONObject().put("assetDate", JSONObject().put("value", dateMs))
+        return asset.copy(date = dateMs, changeTag = updateAsset(asset, fields))
+    }
+
+    /** Adjust Location: where the photo was taken, written as iPhone writes it. */
+    suspend fun setLocation(asset: Asset, lat: Double, lon: Double): Asset {
+        val enc = java.util.Base64.getEncoder().encodeToString(LocationPlist.encode(lat, lon, asset.date))
+        val fields = JSONObject().put("locationEnc", JSONObject().put("type", "ENCRYPTED_BYTES").put("value", enc))
+        return asset.copy(latitude = lat, longitude = lon, changeTag = updateAsset(asset, fields))
+    }
+
     // ---- upload (Apple's 2026 three-step flow) ----
 
     /** Uploads [file] as a new photo or video. False if iCloud already has this exact file (so nothing was added). */
@@ -470,6 +483,7 @@ open class PhotosApi(
                 "recordName", "recordType", "recordChangeTag", "masterRef", "assetDate", "addedDate", "isFavorite",
                 "isHidden", "itemType", "filenameEnc", "resOriginalRes", "resOriginalFileType", "resOriginalWidth",
                 "resOriginalHeight", "adjustmentType", "locationEnc", "duration", "originalCreationDate",
+                "customRenderedValue",
             )
         )
         val DESIRED_KEYS = JSONArray(

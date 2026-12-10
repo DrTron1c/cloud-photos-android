@@ -88,6 +88,7 @@ class AppGraph(context: Context) {
     val vision = io.github.drtron1c.cloudphotos.ai.Vision(context.applicationContext)
     val subjects = io.github.drtron1c.cloudphotos.ai.SubjectLift(context.applicationContext)
     val photoTools = io.github.drtron1c.cloudphotos.ai.PhotoTools(context.applicationContext)
+    val spatial = io.github.drtron1c.cloudphotos.ai.SpatialScene(context.applicationContext)
 
     init {
         photos.zoneName = settings.zone

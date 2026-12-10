@@ -53,7 +53,13 @@ data class Asset(
     val isDeleted: Boolean = false,
     /** The burst it was taken in (its other shots share this), if any. */
     val burstId: String? = null,
+    /** When it was taken, before any Adjust Date & Time (iCloud's CPLMaster originalCreationDate; 0 if unknown). */
+    val takenDate: Long = 0L,
+    /** The camera's CustomRendered value (as in EXIF): 7 and 8 mean a Portrait-mode photo. */
+    val rendered: Int = 0,
 ) {
+    /** Taken in Portrait mode (with depth). */
+    val isPortrait get() = !isVideo && (rendered == 7 || rendered == 8)
     val isLive get() = !isVideo && liveVideo != null
 
     /**
@@ -132,7 +138,7 @@ data class Asset(
         .putOpt("th", thumb?.toJson()).putOpt("me", medium?.toJson()).putOpt("ed", edited?.toJson())
         .putOpt("or", original?.toJson()).putOpt("lv", liveVideo?.toJson()).putOpt("vm", videoMedium?.toJson())
         .putOpt("cap", caption).putOpt("lat", latitude).putOpt("lon", longitude).put("ie", isEdited).put("dd", deletedDate)
-        .put("del", isDeleted).putOpt("bu", burstId)
+        .put("del", isDeleted).putOpt("bu", burstId).put("td", takenDate).put("cr", rendered)
 
     companion object {
         fun fromJson(o: JSONObject): Asset = Asset(
@@ -150,6 +156,8 @@ data class Asset(
             deletedDate = o.optLong("dd"),
             isDeleted = o.optBoolean("del"),
             burstId = o.optString("bu").ifEmpty { null },
+            takenDate = o.optLong("td"),
+            rendered = o.optInt("cr"),
         )
 
         private fun decodable(type: String): Boolean {
@@ -298,6 +306,8 @@ data class Asset(
                     deletedDate = af.longField("dateExpunged") ?: 0L,
                     isDeleted = (af.longField("isDeleted") ?: 0L) == 1L,
                     burstId = ((af.fieldValue("burstId") ?: mf.fieldValue("burstId")) as? String)?.ifEmpty { null },
+                    takenDate = mf.longField("originalCreationDate") ?: 0L,
+                    rendered = (af.longField("customRenderedValue") ?: mf.longField("customRenderedValue") ?: 0L).toInt(),
                 )
             }
             return out

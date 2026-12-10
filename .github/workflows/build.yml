@@ -119,10 +119,14 @@ jobs:
           cp rotation/1-old.apk rotation/3-old-again.apk
           "$APKSIGNER" verify -v --print-certs rotation/2-rotated.apk | grep -E "lineage|Signer|v3" | head -8 || true
 
+      # A copy to download from the run's page (kept briefly; not needed by the jobs below, so a
+      # full artifact store doesn't stop the build).
       - name: Upload APK
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: CloudPhotos-apk
+          retention-days: 2
           path: |
             CloudPhotos.apk
             app/build/launcher-test/CustomLauncher.apk
@@ -130,6 +134,23 @@ jobs:
             app/build/outputs/apk/androidTest/releaseTest/app-releaseTest-androidTest.apk
             rotation/*.apk
           if-no-files-found: error
+
+      # The emulator job gets the APKs through a short-lived branch (deleted when it's done).
+      - name: Hand the APKs to the emulator job
+        run: |
+          set -euo pipefail
+          A=/tmp/apks
+          rm -rf "$A" && mkdir -p "$A"
+          for f in CloudPhotos.apk app/build/launcher-test/CustomLauncher.apk \
+                   app/build/outputs/apk/releaseTest/app-releaseTest.apk \
+                   app/build/outputs/apk/androidTest/releaseTest/app-releaseTest-androidTest.apk rotation/*.apk; do
+            mkdir -p "$A/$(dirname "$f")" && cp "$f" "$A/$f"
+          done
+          cd "$A"
+          git init -q -b apks
+          git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "APKs for run ${{ github.run_id }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/ci-apks-${{ github.run_id }}
 
       # A rolling "latest" release makes the APK one tap to download on the tablet.
       - name: Publish rolling release
@@ -179,9 +200,13 @@ jobs:
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: CloudPhotos-apk
+      - name: Get the APKs
+        run: |
+          set -euo pipefail
+          git fetch -q --depth 1 origin ci-apks-${{ github.run_id }}
+          git checkout FETCH_HEAD -- .
+          git reset -q
+          ls -la CloudPhotos.apk app/build/outputs/apk/releaseTest/app-releaseTest.apk
       - name: Free disk space for the emulator
         # The runner image filled up: the emulator stopped with "Not enough space to create userdata partition".
         run: |
@@ -216,3 +241,6 @@ jobs:
           git add -A
           git -c user.name=ci -c user.email=ci@localhost commit -qm "Smoke ${{ github.run_number }}" || true
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:$B
+      - name: Remove the APK hand-over branch
+        if: always()
+        run: git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" --delete ci-apks-${{ github.run_id }} || true
