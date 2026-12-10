@@ -106,6 +106,7 @@ sealed interface Route {
     data class Person(val id: String) : Route
     data object Places : Route
     data object Similar : Route
+    data object Trips : Route
     data class Trim(val key: String, val index: Int) : Route
 
     /** Covers the whole window (photo viewer, slideshow, editor…), even next to a sidebar. */
@@ -1061,6 +1062,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 userAlbums = if (zone == "PrimarySync") graph.photos.userAlbums() else emptyList()
+                albumFolders = if (zone == "PrimarySync") graph.photos.lastFolders else emptyList()
                 sharedAlbums = runCatching { graph.photos.sharedAlbums() }.getOrDefault(emptyList())
             } catch (e: CancellationException) {
                 throw e
@@ -1097,6 +1099,108 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.newestOnTop = on
         stack.removeAll { it !is Route.Settings }
         lists.clear()
+    }
+
+    /** Folders of albums (made on iPhone, or with New Folder). */
+    var albumFolders by mutableStateOf<List<UserAlbum>>(emptyList())
+        private set
+
+    /** Runs an album change, shows [ok], then loads the albums again. */
+    private fun albumChange(working: String, ok: String, done: () -> Unit = {}, work: suspend () -> Unit) {
+        viewModelScope.launch {
+            busy = working
+            try {
+                work()
+                toast(ok)
+                albumsChanged()
+                delay(800)
+                loadAlbums()
+                done()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                handleError(e)
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    fun renameAlbum(album: UserAlbum, name: String) {
+        val title = name.trim()
+        if (title.isEmpty() || title == album.title) return
+        albumChange("Renaming…", if (album.isFolder) "Folder renamed" else "Album renamed") {
+            graph.photos.renameAlbum(album.recordName, title)
+            userAlbums = userAlbums.map { if (it.recordName == album.recordName) it.copy(title = title) else it }
+            albumFolders = albumFolders.map { if (it.recordName == album.recordName) it.copy(title = title) else it }
+        }
+    }
+
+    /** Delete Album: its photos stay in the library (as on iPhone). */
+    fun deleteAlbum(album: UserAlbum, done: () -> Unit = {}) {
+        albumChange("Deleting “${album.title}”…", if (album.isFolder) "Folder deleted — its albums are still in My Albums" else "Album deleted — its photos are still in your library", done) {
+            if (album.isFolder) {
+                // Move what's inside out to the top level first, so no album goes missing with it.
+                for (child in userAlbums.filter { it.parent == album.recordName } + albumFolders.filter { it.parent == album.recordName }) {
+                    graph.photos.moveAlbum(child.recordName, album.parent)
+                }
+                userAlbums = userAlbums.map { if (it.parent == album.recordName) it.copy(parent = album.parent) else it }
+                albumFolders = albumFolders.map { if (it.parent == album.recordName) it.copy(parent = album.parent) else it }
+            }
+            graph.photos.deleteAlbum(album.recordName)
+            userAlbums = userAlbums.filter { it.recordName != album.recordName }
+            albumFolders = albumFolders.filter { it.recordName != album.recordName }
+            setPinned(this, "album:${album.recordName}", false)
+        }
+    }
+
+    fun createFolder(name: String) {
+        val title = name.trim()
+        if (title.isEmpty()) return
+        albumChange("Creating “$title”…", "Folder “$title” created") {
+            val id = graph.photos.createFolder(title)
+            albumFolders = albumFolders + UserAlbum(id, title, isFolder = true)
+        }
+    }
+
+    fun moveAlbum(album: UserAlbum, folder: UserAlbum?) {
+        albumChange("Moving…", if (folder == null) "Moved out of the folder" else "Moved to “${folder.title}”") {
+            graph.photos.moveAlbum(album.recordName, folder?.recordName)
+            userAlbums = userAlbums.map { if (it.recordName == album.recordName) it.copy(parent = folder?.recordName) else it }
+            albumFolders = albumFolders.map { if (it.recordName == album.recordName) it.copy(parent = folder?.recordName) else it }
+        }
+    }
+
+    /** Remove from Album: the photos stay in the library. */
+    fun removeFromAlbum(album: UserAlbum, assets: List<Asset>, done: () -> Unit = {}) {
+        albumChange("Removing…", if (assets.size == 1) "Removed from “${album.title}”" else "${assets.size} removed from “${album.title}”", done) {
+            val n = graph.photos.removeFromAlbum(album, assets)
+            if (n == 0) throw io.github.drtron1c.cloudphotos.photos.PhotosApiException("iCloud didn't remove them. Pull to refresh and try again.")
+            lists[keyFor(AlbumSpec.user(album.recordName, album.title))]?.refresh()
+        }
+    }
+
+    /** The album a list shows, if it's one of yours. */
+    fun userAlbumOf(list: MediaList): UserAlbum? =
+        if (list.spec.kind != AlbumKind.User) null else userAlbums.firstOrNull { AlbumSpec.user(it.recordName, it.title).key == list.spec.key }
+
+    /**
+     * An album sorted and filtered (••• › Sort, Filter), from its contents and the library index;
+     * [filter]: "all", "favourites", "edited", "photos" or "videos".
+     */
+    suspend fun albumView(album: UserAlbum, newestFirst: Boolean, filter: String): MediaList? {
+        val members = albumMembership()[album.recordName] ?: return null
+        val test: (IndexEntry) -> Boolean = when (filter) {
+            "favourites" -> { e -> e.favourite }
+            "edited" -> { e -> e.edited }
+            "photos" -> { e -> !e.video }
+            "videos" -> { e -> e.video }
+            else -> { _ -> true }
+        }
+        val picked = index.entries.filter { it.id in members && test(it) }.sortedBy { it.date }.map { it.id }
+        val ids = if (newestFirst) picked.reversed() else picked
+        val word = when (filter) { "favourites" -> " · Favourites"; "edited" -> " · Edited"; "photos" -> " · Photos"; "videos" -> " · Videos"; else -> "" }
+        return idsList("albumview:${album.recordName}:$newestFirst:$filter", album.title + word, ids, "album")
     }
 
     fun createAlbum(name: String, assets: List<Asset> = emptyList(), done: () -> Unit = {}) {
@@ -1745,15 +1849,67 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         memoriesFor = key
         memoriesLoading = true
         viewModelScope.launch {
-            val ppl = people.filter { it.person.name.isNotBlank() }.map { it.person.name to it.assetIds }
+            // People you never want featured stay out of Memories; featured less, no memories of their own.
+            val never = people.filter { it.person.feature >= 2 }.flatMap { it.assetIds }.toSet()
+            val ppl = people.filter { it.person.name.isNotBlank() && it.person.feature == 0 }.map { it.person.name to it.assetIds }
             val petsNow = pets
+            val usable = if (never.isEmpty()) entries else entries.filter { it.id !in never }
             memories = withContext(Dispatchers.Default) {
                 runCatching {
-                    io.github.drtron1c.cloudphotos.memories.MemoryMaker.make(entries, LocalDate.now(zoneId), zoneId, geo, ppl, petsNow)
+                    io.github.drtron1c.cloudphotos.memories.MemoryMaker.make(usable, LocalDate.now(zoneId), zoneId, geo, ppl, petsNow)
                 }.getOrDefault(emptyList())
             }
             memoriesLoading = false
+            refreshFeatured()
         }
+    }
+
+    // ---------- Trips, Featured Photos, Wallpaper Suggestions (Collections, iOS 18) ----------
+
+    /** Trips: stretches of photos taken far from home (worked out on this device). */
+    val trips: List<io.github.drtron1c.cloudphotos.memories.Memory> get() = memories.filter { it.kind == "trip" }.sortedByDescending { it.date }
+
+    var featured by mutableStateOf<List<String>>(emptyList())
+        private set
+    var wallpapers by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    private fun refreshFeatured() {
+        val entries = index.entries
+        val covers = memories.map { it.cover }
+        val skip = HashSet<String>().apply {
+            screenshotIds?.let { addAll(it) }
+            for ((_, ids) in utilities) addAll(ids)
+            // Featured less or never: not in Featured Photos or wallpapers.
+            for (pp in people) if (pp.person.feature >= 1) addAll(pp.assetIds)
+        }
+        viewModelScope.launch {
+            val f = withContext(Dispatchers.Default) { io.github.drtron1c.cloudphotos.memories.Curation.featured(entries, covers, skip) }
+            featured = f
+            wallpapers = withContext(Dispatchers.Default) { io.github.drtron1c.cloudphotos.memories.Curation.wallpapers(entries, f) }
+        }
+    }
+
+    fun featuredList(): MediaList? = idsList("featured", "Featured Photos", featured, "featured")
+    fun wallpaperList(): MediaList? = idsList("wallpapers", "Wallpaper Suggestions", wallpapers, "wallpaper")
+    fun tripList(m: io.github.drtron1c.cloudphotos.memories.Memory): MediaList? {
+        // The whole trip, not just the memory's picks.
+        val first = m.ids.firstOrNull() ?: return null
+        val inMemory = m.ids.toSet()
+        val dates = index.entries.filter { it.id in inMemory }.map { it.date }
+        val from = dates.minOrNull() ?: return null
+        val to = dates.maxOrNull() ?: return null
+        val ids = index.entries.filter { it.date in from..to }.map { it.id }
+        return idsList("trip:$first", m.title, ids, "trip", keepOrder = false)
+    }
+
+    /**
+     * Media types iCloud's website doesn't list, worked out on this device from the library:
+     * Portrait, Animated, RAW and Screen Recordings.
+     */
+    fun localTypeList(kind: String): MediaList? {
+        val (title, test) = LOCAL_TYPES[kind] ?: return null
+        return virtualList("type:$kind", title, "type:$kind") { test(it) }
     }
 
     /** Memories made on the spot (a person's photos, a place…). */
@@ -1792,6 +1948,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var peopleLoading by mutableStateOf(false)
         private set
+    /** People often photographed together (iPhone's Groups). */
+    var peopleGroups by mutableStateOf<List<io.github.drtron1c.cloudphotos.memories.PeopleGroup>>(emptyList())
+        private set
+
+    /** "Ann & Bob", "Ann, Bob & Cat" (someone unnamed is "Someone"). */
+    fun groupTitle(g: io.github.drtron1c.cloudphotos.memories.PeopleGroup): String {
+        val names = g.people.map { id -> people.firstOrNull { it.person.id == id }?.person?.name?.ifBlank { null } ?: "Someone" }
+        return if (names.size <= 2) names.joinToString(" & ") else names.dropLast(1).joinToString(", ") + " & " + names.last()
+    }
+
+    fun groupList(g: io.github.drtron1c.cloudphotos.memories.PeopleGroup): MediaList? =
+        idsList("group:" + g.people.joinToString("+"), groupTitle(g), g.photos, "people", keepOrder = false)
+
+    fun setPersonFavorite(id: String, on: Boolean) {
+        viewModelScope.launch { vision.setFavorite(id, on); refreshPeople() }
+    }
+
+    /** Make Key Photo: this photo's face shows for them. */
+    fun setPersonKey(id: String, asset: Asset) {
+        viewModelScope.launch { vision.setKey(id, asset.id); refreshPeople(); toast("Key photo set") }
+    }
+
+    /** Feature less (1) or never (2) in Memories, Featured Photos and Wallpaper Suggestions; 0 = normally. */
+    fun setPersonFeature(id: String, level: Int) {
+        viewModelScope.launch {
+            vision.setFeature(id, level)
+            refreshPeople()
+            memoriesFor = null
+            refreshMemories(force = true)
+            toast(when (level) { 2 -> "They'll never be featured"; 1 -> "They'll be featured less"; else -> "They'll be featured normally" })
+        }
+    }
+
+    /** "Not this person": these photos leave them. */
+    fun notThisPerson(id: String, assets: List<Asset>, done: () -> Unit = {}) {
+        viewModelScope.launch {
+            vision.exclude(id, assets.map { it.id })
+            refreshPeople()
+            toast(if (assets.size == 1) "Removed from this person" else "${assets.size} removed from this person")
+            done()
+        }
+    }
+
+    /** Review (Confirm Additional Photos): faces that might be them. */
+    suspend fun reviewCandidates(id: String): List<io.github.drtron1c.cloudphotos.ai.FaceCandidate> =
+        if (!settings.aiPeople) emptyList() else vision.candidates(id, index.entries.map { it.id }.toSet())
+
+    fun answerReview(id: String, c: io.github.drtron1c.cloudphotos.ai.FaceCandidate, yes: Boolean) {
+        viewModelScope.launch { if (yes) vision.confirm(id, c.assetId, c.box) else vision.exclude(id, listOf(c.assetId)) }
+    }
 
     fun refreshPeople() {
         if (!indexMatchesLibrary) return
@@ -1799,7 +2005,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         peopleLoading = true
         viewModelScope.launch {
             try {
-                if (settings.aiPeople) people = vision.people(visible)
+                if (settings.aiPeople) {
+                    people = vision.people(visible)
+                    peopleGroups = io.github.drtron1c.cloudphotos.memories.Curation.groups(people.map { it.person.id to it.assetIds })
+                }
                 if (settings.aiSearch && smartReady) pets = smart.pets(index.entries.filter { !it.video }.map { it.id })
             } catch (e: CancellationException) {
                 throw e
@@ -3356,3 +3565,11 @@ class SearchQuery private constructor(
 
 /** A photo shown as a Spatial Scene: the picture, and how near each part of it is. */
 class SpatialShown(val id: String, val photo: Bitmap, val depth: io.github.drtron1c.cloudphotos.ai.DepthMap)
+
+/** Media types worked out on this device: key → title and test. */
+val LOCAL_TYPES: Map<String, Pair<String, (IndexEntry) -> Boolean>> = linkedMapOf(
+    "portrait" to ("Portrait" to { e: IndexEntry -> e.portrait }),
+    "animated" to ("Animated" to { e: IndexEntry -> e.animated }),
+    "raw" to ("RAW" to { e: IndexEntry -> e.raw }),
+    "screenrec" to ("Screen Recordings" to { e: IndexEntry -> e.screenRecording }),
+)

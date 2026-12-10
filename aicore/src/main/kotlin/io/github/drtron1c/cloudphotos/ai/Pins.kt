@@ -53,12 +53,15 @@ object InpaintPins {
 }
 
 object DepthPins {
-    /** Depth Anything V2 Small, 8-bit ONNX (Apache 2.0), for Spatial Scene. */
+    /**
+     * Depth Anything V2 Small (Apache 2.0), for Spatial Scene. The full-precision file: the 8-bit
+     * one uses an operation ONNX Runtime can't run on phones (ConvInteger with signed weights).
+     */
     const val REPO = "onnx-community/depth-anything-v2-small"
     const val REV = "f7421df0cc30f121782ab050d42f0a423291dcde"
-    const val FILE = "onnx/model_int8.onnx"
-    /** About 27.3 MB (Hugging Face shows it rounded): checked by its fingerprint instead. */
-    const val SIZE = 27_300_000L
+    const val FILE = "onnx/model.onnx"
+    /** About 99.1 MB (Hugging Face shows it rounded): checked by its fingerprint instead. */
+    const val SIZE = 99_100_000L
     const val EXACT = false
-    const val SHA = "01aa7a23de3f4a0ee1a2bb9997e6918104c85a9f95dea46d27b9b3fb0c6b9001"
+    const val SHA = "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c"
 }

@@ -1,5 +1,16 @@
 # Cloud Photos change log
 
+## Build 33 · Collections, albums and People like iOS 18 and 26
+- **Trips** — stretches of photos far from home, by year (Collections › Trips). Tap one for all its photos, touch and hold to play it as a memory.
+- **Featured Photos and Wallpaper Suggestions** — picked on this device from your library. Never screenshots, documents, Hidden or Recently Deleted, or people you've set to Never Feature.
+- **Moving tiles** — memory and trip tiles slowly drift and step through a few of their photos, as on iPhone. They stay still with Auto-Play off or the system's animations off.
+- **More media types** — Portrait, Animated, RAW and Screen Recordings join iCloud's own, worked out on this device.
+- **Personal or Shared Library** — Collections' ••• switches between them when you have a Shared Library.
+- **Albums** — an album's ••• has Sort By (Oldest or Newest First), Filter (Favourites, Edited, Photos, Videos), Rename Album, Move to Folder and Delete Album. Its photos stay in your library. Remove from Album is in the selection menu and the viewer's •••. Touch and hold an album in My Albums for the same.
+- **Folders** — My Albums › + › New Folder. Open a folder to see its albums, and move albums in and out. Deleting a folder moves its albums back to My Albums.
+- **People** — Favourite people come first with a heart. Sort by Most Photos or Name. Touch and hold someone for Favourite, Feature Less, Never Feature or Hide. In a person's •••: Review Photos (is this them? Yes or No), and Feature Normally, Less or Never. From a photo of them: Make Key Photo, or This Isn't Them.
+- **Groups** — people who are often in photos together, with their faces side by side, under People.
+
 ## Build 32 · Editing like iPhone: Clean Up, Portrait, Markup, videos and Live Photos
 - **Clean Up, Extend and Reframe** — Edit › Tools: brush over, circle or tap something to remove it; Extend adds more scene around the edges; Reframe moves the subject. Worked out entirely on this device (a one-time 28 MB model, MI-GAN, from Hugging Face) — your photos never leave it. Saved copies note in their details that Clean Up was used.
 - **Portrait** — blur the background (ƒ1.4 to ƒ16) and Natural, Studio, Contour, Stage and High-Key lighting, using the subject found on this device.
@@ -9,7 +20,7 @@
 - **Edit videos** — Video (trim, sound on or off), Adjust, Filters and Crop (turn, mirror, straighten, perspective, crop), drawn on the video as it plays and saved as a new clip. The look is the photo editor's own, worked out on this device.
 - **Live Photos** — Edit › Live: look through the motion's frames and Make Key Photo to edit that frame instead. Saved copies are still photos.
 - **Hidden stays hidden** — Edit, Trim, Paste Edits, Duplicate and Save Frame never make a copy of a Hidden photo or video (a copy would appear in the library).
-- **Spatial Scene** — ••• › Spatial Scene: the photo gains depth and shifts as you tilt (or drag), as in iOS 26. The depth is worked out on this device (a one-time 27 MB model, Depth Anything V2) — your photos never leave it. Android 13 and later.
+- **Spatial Scene** — ••• › Spatial Scene: the photo gains depth and shifts as you tilt (or drag), as in iOS 26. The depth is worked out on this device (a one-time 99 MB model, Depth Anything V2) — your photos never leave it. Android 13 and later.
 - **Visual Look Up** — a photo's Info names the animal, plant, flower, food, landmark or artwork in it, recognised on this device by Smart Search's model. Search the Web looks up just the name.
 - **Adjust Date & Time and Adjust Location** — in •••, a selection's ••• and Info (Adjust beside the date). Several photos move together; Revert goes back to when it was taken. Places are searched on this device.
 - **Translate** in Live Text — hands just the chosen words to your phone's translator.

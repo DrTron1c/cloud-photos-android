@@ -34,10 +34,27 @@ class FaceIn(val personId: String, val name: String, val box: FloatArray)
 /** A face found in a photo: box as fractions of the picture (x, y, w, h) and its fingerprint. */
 class FaceRecord(val box: FloatArray, val score: Float, val emb: Packed)
 
-/** Someone who keeps turning up in your photos. [protos] are fingerprints that stand for them. */
-class Person(val id: String, var name: String, var hidden: Boolean, val protos: MutableList<FloatArray>) {
+/**
+ * Someone who keeps turning up in your photos. [protos] are fingerprints that stand for them.
+ * As on iPhone: [favorite] puts them at the top, [key] is the photo whose face shows for them,
+ * [feature] is how often they're featured (0 normally, 1 less, 2 never), and [excluded] are photos
+ * you said aren't them.
+ */
+class Person(
+    val id: String,
+    var name: String,
+    var hidden: Boolean,
+    val protos: MutableList<FloatArray>,
+    var favorite: Boolean = false,
+    var key: String? = null,
+    var feature: Int = 0,
+    val excluded: MutableSet<String> = HashSet(),
+) {
     val displayName get() = name.ifBlank { "Add Name" }
 }
+
+/** A face that might be someone's, for Review (iPhone's "Confirm Additional Photos"). */
+class FaceCandidate(val assetId: String, val box: FloatArray, val score: Float)
 
 /** A person with the photos they're in (newest analysed first) and the best face to show. */
 class PersonPhotos(val person: Person, val assetIds: List<String>, val coverAsset: String, val coverBox: FloatArray)
@@ -147,6 +164,7 @@ class Vision(context: Context) {
             MutableList(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
                 val protos = o.getJSONArray("p")
+                val ex = o.optJSONArray("x")
                 Person(
                     o.getString("id"), o.optString("n"), o.optBoolean("h"),
                     MutableList(protos.length()) { k ->
@@ -154,6 +172,10 @@ class Vision(context: Context) {
                         val fb = ByteBuffer.wrap(b).asFloatBuffer()
                         FloatArray(fb.remaining()).also { fb.get(it) }
                     },
+                    favorite = o.optBoolean("f"),
+                    key = o.optString("k").ifEmpty { null },
+                    feature = o.optInt("fl"),
+                    excluded = HashSet<String>().apply { if (ex != null) for (k in 0 until ex.length()) add(ex.getString(k)) },
                 )
             }
         }.getOrDefault(mutableListOf())
@@ -201,7 +223,11 @@ class Vision(context: Context) {
                         bb.asFloatBuffer().put(v)
                         protos.put(java.util.Base64.getEncoder().encodeToString(bb.array()))
                     }
-                    arr.put(JSONObject().put("id", person.id).put("n", person.name).put("h", person.hidden).put("p", protos))
+                    arr.put(
+                        JSONObject().put("id", person.id).put("n", person.name).put("h", person.hidden).put("p", protos)
+                            .put("f", person.favorite).putOpt("k", person.key).put("fl", person.feature)
+                            .put("x", JSONArray(person.excluded.toList())),
+                    )
                 }
             }
             write(peopleFile, arr.toString().toByteArray())
@@ -346,13 +372,18 @@ class Vision(context: Context) {
         if (changed) save()
         assigned.entries
             .filter { !it.key.hidden }
-            .map { (p, members) ->
+            .mapNotNull { (p, all0) ->
+                // Not the photos you said aren't them.
+                val members = all0.filter { all[it].first !in p.excluded }
+                if (members.isEmpty()) return@mapNotNull null
                 val ids = members.map { all[it].first }.distinct()
-                val cover = members.maxBy { all[it].second.score * all[it].second.box[2] }
+                // Their key photo's face if you chose one, otherwise the clearest face.
+                val keyed = p.key?.let { k -> members.filter { all[it].first == k } }.orEmpty()
+                val cover = keyed.ifEmpty { members }.maxBy { all[it].second.score * all[it].second.box[2] }
                 PersonPhotos(p, ids, all[cover].first, all[cover].second.box)
             }
             .filter { it.person.name.isNotBlank() || it.assetIds.size >= MIN_PHOTOS }
-            .sortedWith(compareBy({ it.person.name.isBlank() }, { -it.assetIds.size }))
+            .sortedWith(compareBy({ !it.person.favorite }, { it.person.name.isBlank() }, { -it.assetIds.size }))
     }
 
     /** Names of the people in one photo (for Info and search). */
@@ -364,7 +395,7 @@ class Vision(context: Context) {
             var bp: Person? = null
             var bs = -1f
             for (p in ppl) for (proto in p.protos) { val s = dot(v, proto); if (s > bs) { bs = s; bp = p } }
-            bp?.takeIf { bs >= JOIN && it.name.isNotBlank() && !it.hidden }?.name
+            bp?.takeIf { bs >= JOIN && it.name.isNotBlank() && !it.hidden && id !in it.excluded }?.name
         }.distinct()
     }
 
@@ -378,7 +409,7 @@ class Vision(context: Context) {
             var bp: Person? = null
             var bs = -1f
             for (p in ppl) for (proto in p.protos) { val s = dot(v, proto); if (s > bs) { bs = s; bp = p } }
-            val who = bp?.takeIf { bs >= JOIN && it.name.isNotBlank() && !it.hidden } ?: continue
+            val who = bp?.takeIf { bs >= JOIN && it.name.isNotBlank() && !it.hidden && id !in it.excluded } ?: continue
             if (who.id !in out) out[who.id] = FaceIn(who.id, who.name, r.box)
         }
         return out.values.toList()
@@ -388,6 +419,54 @@ class Vision(context: Context) {
     fun namedPeople(): List<Person> = people?.filter { it.name.isNotBlank() && !it.hidden }.orEmpty()
 
     suspend fun rename(id: String, name: String) { person(id)?.name = name.trim(); save() }
+    suspend fun setFavorite(id: String, on: Boolean) { person(id)?.favorite = on; save() }
+    suspend fun setKey(id: String, assetId: String) { person(id)?.let { it.key = assetId; it.excluded.remove(assetId) }; save() }
+    suspend fun setFeature(id: String, level: Int) { person(id)?.feature = level.coerceIn(0, 2); save() }
+
+    /** "This isn't them": these photos leave the person (and aren't offered for them again). */
+    suspend fun exclude(id: String, assetIds: Collection<String>) {
+        val p = person(id) ?: return
+        p.excluded += assetIds
+        if (p.key in assetIds) p.key = null
+        save()
+    }
+
+    /** People never to be featured (Memories, Featured Photos, wallpaper suggestions). */
+    fun neverFeatured(): List<Person> = people?.filter { it.feature == 2 }.orEmpty()
+    fun featuredLess(): List<Person> = people?.filter { it.feature >= 1 }.orEmpty()
+
+    /**
+     * Review (iPhone's "Confirm Additional Photos"): faces that look a bit like [id] but not
+     * quite enough to be put with them, best first.
+     */
+    suspend fun candidates(id: String, visible: Set<String>, limit: Int = 40): List<FaceCandidate> = withContext(Dispatchers.Default) {
+        load()
+        val p = person(id) ?: return@withContext emptyList()
+        val f = faces ?: return@withContext emptyList()
+        val ppl = people ?: return@withContext emptyList()
+        val out = ArrayList<FaceCandidate>()
+        val entries = synchronized(f) { f.entries.filter { it.key in visible && it.key !in p.excluded }.map { it.key to it.value } }
+        for ((assetId, list) in entries) {
+            for (r in list) {
+                val v = FloatArray(r.emb.q.size) { r.emb.q[it] * r.emb.scale }
+                var bp: Person? = null
+                var bs = -1f
+                for (q in ppl) for (proto in q.protos) { val sc = dot(v, proto); if (sc > bs) { bs = sc; bp = q } }
+                if (bp === p && bs < JOIN && bs >= JOIN - REVIEW_RANGE) out += FaceCandidate(assetId, r.box, bs)
+            }
+        }
+        out.sortedByDescending { it.score }.distinctBy { it.assetId }.take(limit)
+    }
+
+    /** Review › Yes: that face is them, so faces like it join them from now on. */
+    suspend fun confirm(id: String, assetId: String, box: FloatArray) {
+        val p = person(id) ?: return
+        val r = faces?.get(assetId)?.minByOrNull { (0 until 4).sumOf { k -> kotlin.math.abs(it.box[k] - box[k]).toDouble() } } ?: return
+        val v = normalize(FloatArray(r.emb.q.size) { r.emb.q[it] * r.emb.scale })
+        if (p.protos.size >= MAX_PROTOS) p.protos[0] = v else p.protos += v
+        p.excluded.remove(assetId)
+        save()
+    }
     suspend fun hide(id: String) { person(id)?.hidden = true; save() }
     suspend fun unhideAll() { people?.forEach { it.hidden = false }; save() }
 
@@ -449,6 +528,8 @@ class Vision(context: Context) {
         const val NEW_PERSON = 0.5f
         const val MIN_PHOTOS = 3
         const val MAX_PROTOS = 8
+        /** How far below [JOIN] a face may be to be offered in Review. */
+        const val REVIEW_RANGE = 0.1f
 
         /** Upright picture (EXIF rotation applied), longest side at most [maxSide]. */
         fun decode(bytes: ByteArray, maxSide: Int): Bitmap? = runCatching {

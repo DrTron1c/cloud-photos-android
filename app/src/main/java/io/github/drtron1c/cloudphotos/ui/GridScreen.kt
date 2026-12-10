@@ -53,6 +53,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -676,6 +679,21 @@ fun PhotoGrid(
                                     }
                                 }
                                 if (editable) IosMenuItem("Add to Album", Icons.Outlined.Collections) { menu = false; addToAlbum = chosen }
+                                // In one of your albums: Remove from Album (the photos stay in the library).
+                                vm.userAlbumOf(list)?.let { ua ->
+                                    if (!vm.offlineMode) IosMenuItem("Remove from Album", Icons.Outlined.RemoveCircleOutline, destructive = true) {
+                                        menu = false; vm.removeFromAlbum(ua, chosen) { endSelection() }
+                                    }
+                                }
+                                // In someone's photos: "these aren't them".
+                                val personId = list.spec.key.removePrefix("virtual:person:").takeIf { list.spec.key.startsWith("virtual:person:") }
+                                val person = personId?.let { pid -> vm.people.firstOrNull { it.person.id == pid } }
+                                if (person != null) {
+                                    if (chosen.size == 1) IosMenuItem("Make Key Photo", Icons.Outlined.AccountCircle) { menu = false; vm.setPersonKey(person.person.id, chosen.first()); endSelection() }
+                                    IosMenuItem("Not ${person.person.name.ifBlank { "This Person" }}", Icons.Outlined.PersonRemove) {
+                                        menu = false; vm.notThisPerson(person.person.id, chosen) { endSelection() }
+                                    }
+                                }
                                 if (editable && list.spec.kind != AlbumKind.Deleted) {
                                     IosMenuItem("Adjust Date & Time", Icons.Outlined.CalendarMonth) { menu = false; adjustDates = chosen.sortedBy { it.date } }
                                     IosMenuItem("Adjust Location", Icons.Outlined.Place) { menu = false; adjustPlaces = chosen.sortedBy { it.date } }

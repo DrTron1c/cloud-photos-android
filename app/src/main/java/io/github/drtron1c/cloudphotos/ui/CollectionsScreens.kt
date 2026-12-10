@@ -41,7 +41,18 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Luggage
 import androidx.compose.material.icons.outlined.Map
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.PhotoFilter
 import androidx.compose.material.icons.outlined.Place
@@ -55,6 +66,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -216,7 +233,7 @@ fun MemoryCard(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp? = n
                 onLongClick = { vm.memoryList(m)?.let { vm.openList(it) } },
             ),
     ) {
-        PhotoById(vm, m.cover, Modifier.fillMaxSize(), medium = true)
+        MovingCover(vm, m.ids, m.cover, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
             Text(m.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -226,6 +243,100 @@ fun MemoryCard(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp? = n
             Icons.Filled.PlayArrow, "Play", tint = Color.White,
             modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape).padding(4.dp),
         )
+    }
+}
+
+/**
+ * Memory and trip tiles drift slowly and step through a few of their photos, as Collections'
+ * tiles do on iPhone. They stay still when Auto-Play is off or the system's animations are off.
+ */
+@Composable
+private fun MovingCover(vm: MainViewModel, ids: List<String>, cover: String, modifier: Modifier) {
+    val context = LocalContext.current
+    val still = remember {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    } || !vm.settings.autoplayVideos
+    val picks = remember(ids, cover) {
+        val step = (ids.size / 5).coerceAtLeast(1)
+        listOf(cover) + ids.filterIndexed { i, id -> i % step == 0 && id != cover }.take(4)
+    }
+    if (still || picks.size < 2) {
+        PhotoById(vm, cover, modifier, medium = true)
+        return
+    }
+    var at by remember(picks) { mutableIntStateOf(0) }
+    LaunchedEffect(picks) {
+        // Tiles side by side don't all change at once.
+        kotlinx.coroutines.delay(2500L + (cover.hashCode() and 0x7fffffff) % 2500L)
+        while (true) {
+            kotlinx.coroutines.delay(5500)
+            at = (at + 1) % picks.size
+        }
+    }
+    Crossfade(picks[at.coerceIn(0, picks.size - 1)], modifier, animationSpec = tween(900), label = "cover") { id ->
+        val drift = remember { Animatable(1f) }
+        LaunchedEffect(Unit) { drift.animateTo(1.08f, tween(7000, easing = LinearEasing)) }
+        PhotoById(vm, id, Modifier.fillMaxSize().graphicsLayer { scaleX = drift.value; scaleY = drift.value }, medium = true)
+    }
+}
+
+// ---------------------------------------------------------------- Trips
+
+/** Trips (iOS 18 Collections): each trip away from home, by year, newest first. */
+@Composable
+fun TripsScreen(vm: MainViewModel, onBack: () -> Unit) {
+    val p = LocalPalette.current
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LaunchedEffect(vm.indexMatchesLibrary, vm.index.entries) { vm.refreshMemories() }
+    Column(Modifier.fillMaxSize().background(p.background)) {
+        ScreenHeader("Trips", onBack)
+        val byYear = remember(vm.memories) {
+            vm.trips.groupBy { java.time.Instant.ofEpochMilli(it.date).atZone(java.time.ZoneId.systemDefault()).year }.toSortedMap(compareByDescending { it })
+        }
+        if (byYear.isEmpty()) {
+            InfoCard(
+                Icons.Outlined.Luggage, "No trips yet",
+                "Trips are found on this device from where and when your photos were taken — a few days of photos far from home.",
+            )
+            return@Column
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(300.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottom + 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            for ((year, trips) in byYear) {
+                item(key = "y$year", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(year.toString(), color = p.label, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                }
+                items(trips, key = { it.id }) { m -> TripCard(vm, m, Modifier.fillMaxWidth()) }
+            }
+        }
+    }
+}
+
+/** One trip: tap for all its photos, touch and hold to play it as a memory. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TripCard(vm: MainViewModel, m: Memory, modifier: Modifier, height: Dp? = null) {
+    Box(
+        modifier
+            .staggerIn()
+            .then(if (height != null) Modifier.height(height) else Modifier.aspectRatio(1.5f))
+            .clip(RoundedCornerShape(18.dp))
+            .combinedClickable(
+                onClick = { vm.tripList(m)?.let { vm.openList(it) } ?: vm.toast("Still organising your library…") },
+                onLongClick = { vm.playMemory(m) },
+            ),
+    ) {
+        MovingCover(vm, m.ids, m.cover, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
+        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            Text(m.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(m.subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -242,6 +353,7 @@ fun MemoryPlayerScreen(vm: MainViewModel, memory: Memory, level: Int, onClose: (
 
 // ---------------------------------------------------------------- People & Pets
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PeopleScreen(vm: MainViewModel, onBack: () -> Unit) {
     val p = LocalPalette.current
@@ -253,9 +365,31 @@ fun PeopleScreen(vm: MainViewModel, onBack: () -> Unit) {
     LaunchedEffect(version, vm.indexMatchesLibrary, s.aiPeople) { vm.refreshPeople() }
     var merging by remember { mutableStateOf(false) }
     val picked = remember { mutableStateMapOf<String, Boolean>() }
+    var sortMenu by remember { mutableStateOf(false) }
+    var personMenu by remember { mutableStateOf<String?>(null) }
+    // Favourites first (as on iPhone), then by the chosen order.
+    val shown = remember(vm.people, s.peopleSort) {
+        val byName = s.peopleSort == "name"
+        vm.people.sortedWith(
+            compareBy<io.github.drtron1c.cloudphotos.ai.PersonPhotos>({ !it.person.favorite }, { it.person.name.isBlank() })
+                .thenBy { if (byName) it.person.name.lowercase() else "" }
+                .thenBy { -it.assetIds.size },
+        )
+    }
 
     Column(Modifier.fillMaxSize().background(p.background)) {
         ScreenHeader("People & Pets", onBack) {
+            if (s.aiPeople && vm.people.size > 1 && !merging) {
+                Box {
+                    Pill(text = "Sort", onDark = false, onClick = { sortMenu = true })
+                    IosMenu(expanded = sortMenu, onDismiss = { sortMenu = false }) {
+                        IosMenuHeader("Sort By")
+                        IosMenuItem("Most Photos", checked = s.peopleSort != "name") { sortMenu = false; s.peopleSort = "photos" }
+                        IosMenuItem("Name", checked = s.peopleSort == "name") { sortMenu = false; s.peopleSort = "name" }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             if (s.aiPeople && vm.people.size > 1) {
                 Pill(text = if (merging) "Cancel" else "Select", onDark = false, onClick = { merging = !merging; picked.clear() })
             }
@@ -293,16 +427,37 @@ fun PeopleScreen(vm: MainViewModel, onBack: () -> Unit) {
                         )
                     }
                 }
-                items(vm.people, key = { it.person.id }) { pp ->
+                items(shown, key = { it.person.id }) { pp ->
                     val on = picked[pp.person.id] == true
                     Column(
-                        Modifier.staggerIn().clickable {
-                            if (merging) picked[pp.person.id] = !on else vm.open(Route.Person(pp.person.id))
-                        },
+                        Modifier.staggerIn().combinedClickable(
+                            onClick = { if (merging) picked[pp.person.id] = !on else vm.open(Route.Person(pp.person.id)) },
+                            onLongClick = { if (!merging) personMenu = pp.person.id },
+                        ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box {
                             PhotoById(vm, pp.coverAsset, Modifier.size(104.dp).clip(CircleShape), crop = pp.coverBox)
+                            if (pp.person.favorite && !merging) {
+                                Icon(
+                                    Icons.Filled.Favorite, "Favourite", tint = Color.White,
+                                    modifier = Modifier.align(Alignment.BottomEnd).size(26.dp).background(p.accent, CircleShape).padding(5.dp),
+                                )
+                            }
+                            // Touch and hold: Favourite, Feature Less, Hide (as on iPhone).
+                            IosMenu(expanded = personMenu == pp.person.id, onDismiss = { personMenu = null }) {
+                                IosMenuItem(if (pp.person.favorite) "Unfavourite" else "Favourite", if (pp.person.favorite) Icons.Outlined.FavoriteBorder else Icons.Filled.Favorite) {
+                                    personMenu = null; vm.setPersonFavorite(pp.person.id, !pp.person.favorite)
+                                }
+                                IosMenuItem("Feature Less", Icons.Outlined.RemoveCircleOutline, checked = pp.person.feature == 1) {
+                                    personMenu = null; vm.setPersonFeature(pp.person.id, if (pp.person.feature == 1) 0 else 1)
+                                }
+                                IosMenuItem("Never Feature", Icons.Outlined.Block, checked = pp.person.feature == 2) {
+                                    personMenu = null; vm.setPersonFeature(pp.person.id, if (pp.person.feature == 2) 0 else 2)
+                                }
+                                IosMenuGap()
+                                IosMenuItem("Hide from People", Icons.Outlined.VisibilityOff, destructive = true) { personMenu = null; vm.hidePerson(pp.person.id) }
+                            }
                             if (merging) {
                                 Icon(
                                     Icons.Filled.CheckCircle, null, tint = if (on) p.accent else Color.White.copy(alpha = 0.6f),
@@ -316,6 +471,37 @@ fun PeopleScreen(vm: MainViewModel, onBack: () -> Unit) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                         )
                         Text("%,d".format(pp.assetIds.size), color = p.secondaryLabel, fontSize = 13.sp)
+                    }
+                }
+            }
+            // Groups: people who are often in photos together (worked out on this device).
+            if (s.aiPeople && vm.peopleGroups.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text("Groups", color = p.label, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                }
+                items(vm.peopleGroups, key = { "group-" + it.people.joinToString("+") }) { g ->
+                    Column(
+                        Modifier.staggerIn().clickable { vm.groupList(g)?.let { vm.openList(it) } ?: vm.toast("Still organising your library…") },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // Their faces, overlapping, as iPhone shows a group.
+                        Box(Modifier.size(width = 118.dp, height = 104.dp)) {
+                            g.people.take(3).forEachIndexed { k, id ->
+                                val pp = vm.people.firstOrNull { it.person.id == id }
+                                val n = g.people.size.coerceAtMost(3)
+                                val size = if (n == 2) 72.dp else 60.dp
+                                val x = if (n == 2) (k * 44).dp else listOf(0, 58, 29)[k].dp
+                                val y = if (n == 2) (k * 30).dp else listOf(0, 0, 44)[k].dp
+                                PhotoById(
+                                    vm, pp?.coverAsset,
+                                    Modifier.offset(x = x, y = y).size(size).clip(CircleShape).border(2.dp, p.background, CircleShape),
+                                    crop = pp?.coverBox,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(vm.groupTitle(g), color = p.label, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        Text("%,d".format(g.photos.size), color = p.secondaryLabel, fontSize = 13.sp)
                     }
                 }
             }
@@ -360,6 +546,7 @@ fun PersonScreen(vm: MainViewModel, id: String, level: Int, covered: Boolean, on
     var menu by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var mergeWith by remember { mutableStateOf(false) }
+    var reviewing by remember { mutableStateOf(false) }
     if (list == null || person == null) {
         LaunchedEffect(Unit) { onBack() }
         return
@@ -375,11 +562,25 @@ fun PersonScreen(vm: MainViewModel, id: String, level: Int, covered: Boolean, on
         headerActions = {
             Box {
                 Pill(icon = Icons.Filled.MoreHoriz, onClick = { menu = true })
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (person.person.name.isBlank()) "Add Name…" else "Rename…") }, onClick = { menu = false; naming = true })
-                    DropdownMenuItem(text = { Text("Play Memory") }, onClick = { menu = false; vm.playAsMemory(person.person.name.ifBlank { "Someone Special" }, "Over the years", person.assetIds) })
-                    DropdownMenuItem(text = { Text("Same Person As…") }, onClick = { menu = false; mergeWith = true })
-                    DropdownMenuItem(text = { Text("Hide from People") }, onClick = { menu = false; vm.hidePerson(id); onBack() })
+                IosMenu(expanded = menu, onDismiss = { menu = false }) {
+                    val fav = person.person.favorite
+                    IosMenuItem(if (fav) "Unfavourite" else "Favourite", if (fav) Icons.Outlined.FavoriteBorder else Icons.Filled.Favorite) {
+                        menu = false; vm.setPersonFavorite(id, !fav)
+                    }
+                    IosMenuItem(if (person.person.name.isBlank()) "Add Name…" else "Rename…", Icons.Outlined.Edit) { menu = false; naming = true }
+                    IosMenuItem("Play Memory", Icons.Filled.PlayArrow) {
+                        menu = false; vm.playAsMemory(person.person.name.ifBlank { "Someone Special" }, "Over the years", person.assetIds)
+                    }
+                    IosMenuGap()
+                    IosMenuItem("Review Photos", Icons.Outlined.FactCheck) { menu = false; reviewing = true }
+                    IosMenuItem("Same Person As…", Icons.Outlined.People) { menu = false; mergeWith = true }
+                    IosMenuGap()
+                    IosMenuHeader("Feature ${person.person.name.ifBlank { "This Person" }}")
+                    IosMenuItem("Normally", checked = person.person.feature == 0) { menu = false; vm.setPersonFeature(id, 0) }
+                    IosMenuItem("Less", checked = person.person.feature == 1) { menu = false; vm.setPersonFeature(id, 1) }
+                    IosMenuItem("Never", checked = person.person.feature == 2) { menu = false; vm.setPersonFeature(id, 2) }
+                    IosMenuGap()
+                    IosMenuItem("Hide from People", Icons.Outlined.VisibilityOff, destructive = true) { menu = false; vm.hidePerson(id); onBack() }
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -395,6 +596,7 @@ fun PersonScreen(vm: MainViewModel, id: String, level: Int, covered: Boolean, on
             dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
         )
     }
+    if (reviewing) ReviewPhotosDialog(vm, id, person.person.name.ifBlank { "this person" }) { reviewing = false }
     if (mergeWith) {
         val others = vm.people.filter { it.person.id != id }
         AlertDialog(
@@ -417,6 +619,55 @@ fun PersonScreen(vm: MainViewModel, id: String, level: Int, covered: Boolean, on
             confirmButton = { TextButton(onClick = { mergeWith = false }) { Text("Cancel") } },
         )
     }
+}
+
+/**
+ * Review Photos (iPhone's "Confirm Additional Photos"): faces that look a bit like them, one at a
+ * time — Yes adds them (and faces like it from now on), No keeps them out. All on this device.
+ */
+@Composable
+private fun ReviewPhotosDialog(vm: MainViewModel, id: String, name: String, onDone: () -> Unit) {
+    val p = LocalPalette.current
+    val candidates by produceState<List<io.github.drtron1c.cloudphotos.ai.FaceCandidate>?>(null, id) { value = vm.reviewCandidates(id) }
+    var at by remember { mutableStateOf(0) }
+    var answered by remember { mutableStateOf(0) }
+    fun finish() { onDone(); if (answered > 0) vm.refreshPeople() }
+    AlertDialog(
+        onDismissRequest = { finish() },
+        title = { Text("Is This $name?") },
+        text = {
+            val list = candidates
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                when {
+                    list == null -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                    at >= list.size -> Text(
+                        if (list.isEmpty()) "There's nothing to review — every photo that looks like them is already here." else "That's everything for now.",
+                        color = p.secondaryLabel,
+                    )
+                    else -> {
+                        val c = list[at]
+                        PhotoById(vm, c.assetId, Modifier.size(180.dp).clip(CircleShape), crop = c.box)
+                        Spacer(Modifier.height(8.dp))
+                        Text("${at + 1} of ${list.size}", color = p.secondaryLabel, fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val list = candidates
+            if (list != null && at < list.size) {
+                Row {
+                    TextButton(onClick = { vm.answerReview(id, list[at], yes = false); answered++; at++ }) { Text("No") }
+                    TextButton(onClick = { vm.answerReview(id, list[at], yes = true); answered++; at++ }) { Text("Yes") }
+                }
+            } else TextButton(onClick = { finish() }) { Text("Done") }
+        },
+        dismissButton = {
+            val list = candidates
+            if (list != null && at < list.size) TextButton(onClick = { finish() }) { Text("Done") }
+        },
+        containerColor = p.background,
+    )
 }
 
 // ---------------------------------------------------------------- Places

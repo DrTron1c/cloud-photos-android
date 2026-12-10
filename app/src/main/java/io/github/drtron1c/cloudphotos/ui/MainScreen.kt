@@ -42,6 +42,11 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FolderOpen
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.filled.PushPin
@@ -393,6 +398,7 @@ private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean,
             is Route.Person -> PersonScreen(vm, route.id, level = i + 1, covered = covered) { back() }
             Route.Places -> PlacesScreen(vm) { back() }
             Route.Similar -> SimilarScreen(vm) { back() }
+            Route.Trips -> TripsScreen(vm) { back() }
         }
     }
 }
@@ -409,6 +415,25 @@ private fun AlbumGrid(vm: MainViewModel, list: MediaList, level: Int, covered: B
     }
     val canKeepOffline = !vm.offlineMode && spec.kind != AlbumKind.Virtual &&
         spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted && spec.kind != AlbumKind.Library
+    // One of your albums: Sort, Filter, Rename, Move to Folder, Delete.
+    val album = vm.userAlbumOf(list)
+    var renaming by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val viewScope = rememberCoroutineScope()
+    fun showView(newestFirst: Boolean, filter: String) {
+        val a = album ?: return
+        viewScope.launch {
+            val v = vm.albumView(a, newestFirst, filter)
+            if (v != null) vm.openList(v) else vm.toast("Still organising your library…")
+        }
+    }
+    if (renaming && album != null) {
+        RenameDialog("Rename Album", album.title, onDismiss = { renaming = false }) { t -> renaming = false; vm.renameAlbum(album, t) }
+    }
+    if (moving && album != null) {
+        MoveToFolderDialog(vm, album) { moving = false }
+    }
     PhotoGrid(
         vm = vm,
         list = list,
@@ -426,50 +451,51 @@ private fun AlbumGrid(vm: MainViewModel, list: MediaList, level: Int, covered: B
             }
             Box {
                 Pill(icon = Icons.Filled.MoreHoriz, onClick = { menu = true })
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                IosMenu(expanded = menu, onDismiss = { menu = false }) {
                     // Pin to the top of Collections (as on iPhone), or unpin.
                     val pinKey = pinKeyFor(spec)
                     if (pinKey != null) {
                         val pinned = isPinned(vm, pinKey)
-                        DropdownMenuItem(
-                            text = { Text(if (pinned) "Unpin" else "Pin") },
-                            leadingIcon = { Icon(if (pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin, null) },
-                            onClick = {
-                                menu = false
-                                setPinned(vm, pinKey, !pinned)
-                                vm.toast(if (pinned) "Unpinned" else "Pinned to Collections")
-                            },
-                        )
+                        IosMenuItem(if (pinned) "Unpin" else "Pin", if (pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin) {
+                            menu = false
+                            setPinned(vm, pinKey, !pinned)
+                            vm.toast(if (pinned) "Unpinned" else "Pinned to Collections")
+                        }
                     }
-                    DropdownMenuItem(
-                        text = { Text("Slideshow") },
-                        leadingIcon = { Icon(Icons.Outlined.Slideshow, null) },
-                        enabled = list.count > 0,
-                        onClick = { menu = false; vm.open(Route.Slideshow(list.key, 0)) },
-                    )
+                    if (list.count > 0) IosMenuItem("Slideshow", Icons.Outlined.Slideshow) { menu = false; vm.open(Route.Slideshow(list.key, 0)) }
+                    // Your own album: Sort and Filter (as iPhone's album •••), Rename, Move, Delete.
+                    if (album != null && !vm.offlineMode) {
+                        IosMenuGap()
+                        IosMenuHeader("Sort By")
+                        IosMenuItem("Oldest First") { menu = false; showView(false, "all") }
+                        IosMenuItem("Newest First") { menu = false; showView(true, "all") }
+                        IosMenuGap()
+                        IosMenuHeader("Filter")
+                        for ((k, t) in listOf("favourites" to "Favourites", "edited" to "Edited", "photos" to "Photos", "videos" to "Videos")) {
+                            IosMenuItem(t) { menu = false; showView(false, k) }
+                        }
+                        IosMenuGap()
+                        IosMenuItem("Rename Album", Icons.Outlined.Edit) { menu = false; renaming = true }
+                        if (vm.albumFolders.isNotEmpty()) IosMenuItem("Move to Folder…", Icons.Outlined.DriveFileMove) { menu = false; moving = true }
+                        IosMenuItem("Delete Album", Icons.Outlined.Delete, destructive = true) { menu = false; deleting = true }
+                    }
                     if (!vm.offlineMode && list.count > 0) {
-                        DropdownMenuItem(
-                            text = { Text("Export All…") },
-                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
-                            onClick = { menu = false; vm.exportAll(list) },
-                        )
+                        IosMenuGap()
+                        IosMenuItem("Export All…", Icons.Outlined.FolderOpen) { menu = false; vm.exportAll(list) }
                     }
                     if (canKeepOffline) {
                         val kept = vm.isOffline(spec)
-                        DropdownMenuItem(
-                            text = { Text(if (kept) "Remove Offline Copy" else "Keep Offline") },
-                            leadingIcon = { Icon(if (kept) Icons.Outlined.CloudOff else Icons.Outlined.CloudDownload, null) },
-                            onClick = { menu = false; vm.setOffline(spec, !kept) },
-                        )
+                        IosMenuItem(if (kept) "Remove Offline Copy" else "Keep Offline", if (kept) Icons.Outlined.CloudOff else Icons.Outlined.CloudDownload) {
+                            menu = false; vm.setOffline(spec, !kept)
+                        }
                     }
-                    if (!vm.offlineMode) {
-                        DropdownMenuItem(
-                            text = { Text("Refresh") },
-                            leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
-                            onClick = { menu = false; list.refresh() },
-                        )
-                    }
+                    if (!vm.offlineMode) IosMenuItem("Refresh", Icons.Outlined.Refresh) { menu = false; list.refresh() }
                 }
+                IosConfirm(
+                    expanded = deleting, onDismiss = { deleting = false },
+                    message = "Are you sure you want to delete the album “${album?.title}”? The photos will stay in your library.",
+                    action = "Delete Album",
+                ) { deleting = false; album?.let { a -> vm.deleteAlbum(a) { vm.back() } } }
             }
             Spacer(Modifier.width(8.dp))
         },

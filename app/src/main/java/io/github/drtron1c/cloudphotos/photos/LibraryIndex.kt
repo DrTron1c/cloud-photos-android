@@ -27,20 +27,36 @@ data class IndexEntry(
     val size: Long,
     val lat: Double?,
     val lon: Double?,
+    /** The original's size (0 if unknown). */
+    val w: Int = 0,
+    val h: Int = 0,
+    /** The original's file type ("public.heic", "com.compuserve.gif"…). */
+    val type: String = "",
+    /** The camera's CustomRendered value: 7 and 8 mean Portrait mode. */
+    val rendered: Int = 0,
 ) {
+    val portrait get() = !video && (rendered == 7 || rendered == 8)
+    val animated get() = type.contains("gif", ignoreCase = true)
+    val raw get() = type.contains("raw", ignoreCase = true) || type.contains("dng", ignoreCase = true)
+    /** iPhone names its screen recordings RPReplay_…. */
+    val screenRecording get() = video && name.startsWith("RPReplay", ignoreCase = true)
+
     fun toJson(): JSONArray = JSONArray().put(id).put(date).put(added).put(name).put(video).put(favourite)
         .put(edited).put(checksum).put(size).put(lat ?: JSONObject.NULL).put(lon ?: JSONObject.NULL)
+        .put(w).put(h).put(type).put(rendered)
 
     companion object {
         fun fromJson(a: JSONArray) = IndexEntry(
             a.optString(0), a.optLong(1), a.optLong(2), a.optString(3), a.optBoolean(4), a.optBoolean(5),
             a.optBoolean(6), a.optString(7), a.optLong(8),
             if (a.isNull(9)) null else a.optDouble(9), if (a.isNull(10)) null else a.optDouble(10),
+            a.optInt(11), a.optInt(12), a.optString(13), a.optInt(14),
         )
 
         fun of(a: Asset) = IndexEntry(
             a.id, a.date, a.addedDate, a.filename, a.isVideo, a.isFavorite, a.isEdited,
             a.original?.checksum ?: "", a.original?.size ?: 0L, a.latitude, a.longitude,
+            a.width, a.height, a.original?.fileType ?: a.itemType, a.rendered,
         )
     }
 }
@@ -68,6 +84,8 @@ class LibraryIndex(
 
     private var zone = ""
     private var job: Job? = null
+    /** The cached copy is from before the index kept sizes and file types: rebuilt once. */
+    private var stale = false
     /** Whether the cached copy has been compared with iCloud this session. */
     private var checked = false
 
@@ -83,6 +101,7 @@ class LibraryIndex(
         building = false
         checked = false
         scope.launch {
+            stale = withContext(Dispatchers.IO) { cachedVersion(dir, z) } < VERSION
             val cached = withContext(Dispatchers.IO) { readCached(dir, z) }
             // Never put an older cached copy over a fresh one that finished first.
             if (zone == z && cached != null && entries.isEmpty()) {
@@ -98,7 +117,7 @@ class LibraryIndex(
      */
     fun sync(count: Int, force: Boolean = false) {
         if (count < 0 || building) return
-        if (!force && ready && entries.size == count) {
+        if (!force && ready && entries.size == count && !stale) {
             if (!checked) check(count)
             return
         }
@@ -112,7 +131,7 @@ class LibraryIndex(
                 val cached = entries
                 var updated: List<IndexEntry>? = null
                 // Fast path: new photos arrived at the newest end.
-                if (cached.isNotEmpty() && count > cached.size && count - cached.size <= 3000) {
+                if (!stale && cached.isNotEmpty() && count > cached.size && count - cached.size <= 3000) {
                     val diff = count - cached.size
                     val fresh = ArrayList<IndexEntry>()
                     var start = 0
@@ -141,6 +160,7 @@ class LibraryIndex(
                 if (zone == z) {
                     entries = updated
                     ready = true
+                    stale = false
                     save(z, updated)
                 }
             } catch (e: Throwable) {
@@ -207,10 +227,18 @@ class LibraryIndex(
     private suspend fun save(z: String, list: List<IndexEntry>) = withContext(Dispatchers.IO) {
         val arr = JSONArray()
         for (e in list) arr.put(e.toJson())
-        runCatching { file(z).write(JSONObject().put("v", 1).put("entries", arr).toString()) }
+        runCatching { file(z).write(JSONObject().put("v", VERSION).put("entries", arr).toString()) }
     }
 
     companion object {
+        /** 2: sizes, file types and Portrait kept too. */
+        const val VERSION = 2
+
+        private fun cachedVersion(dir: File, zone: String): Int {
+            val text = SecureFile(File(dir, "index-" + zone.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".bin")).read() ?: return VERSION
+            return runCatching { JSONObject(text).optInt("v", 1) }.getOrDefault(1)
+        }
+
         /** Read a cached index without a running app (widget / background jobs). */
         fun readCached(dir: File, zone: String): List<IndexEntry>? {
             val text = SecureFile(File(dir, "index-" + zone.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".bin")).read() ?: return null

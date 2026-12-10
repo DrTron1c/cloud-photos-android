@@ -17,7 +17,8 @@ import java.io.File
 import java.util.TimeZone
 import java.util.UUID
 
-data class UserAlbum(val recordName: String, val title: String)
+/** One of your albums (or, with [isFolder], a folder of albums); [parent] is the folder it's in, if any. */
+data class UserAlbum(val recordName: String, val title: String, val parent: String? = null, val isFolder: Boolean = false)
 
 class PhotosApiException(message: String) : Exception(message)
 
@@ -103,7 +104,11 @@ open class PhotosApi(
     }
 
     /** Assets of [spec] starting at iCloud rank [start] (0 = newest), roughly [want] of them. */
-    open suspend fun page(spec: AlbumSpec, start: Int, want: Int, keys: JSONArray = DESIRED_KEYS): List<Asset> {
+    open suspend fun page(spec: AlbumSpec, start: Int, want: Int, keys: JSONArray = DESIRED_KEYS): List<Asset> =
+        Asset.fromRecords(rawPage(spec, start, want, keys))
+
+    /** The records behind [page] (assets, masters and, for albums, the memberships). */
+    private suspend fun rawPage(spec: AlbumSpec, start: Int, want: Int, keys: JSONArray): JSONArray {
         val filters = JSONArray()
             .put(JSONObject().put("fieldName", "startRank").put("comparator", "EQUALS")
                 .put("fieldValue", JSONObject().put("type", "INT64").put("value", start)))
@@ -118,11 +123,16 @@ open class PhotosApi(
             .put("desiredKeys", keys)
             .put("zoneID", zoneId())
         val j = post("/records/query", body)
-        return Asset.fromRecords(j.optJSONArray("records") ?: JSONArray())
+        return j.optJSONArray("records") ?: JSONArray()
     }
+
+    /** The folders found by the last [userAlbums] (albums can sit in them). */
+    @Volatile var lastFolders: List<UserAlbum> = emptyList()
+        private set
 
     open suspend fun userAlbums(): List<UserAlbum> {
         val all = ArrayList<UserAlbum>()
+        val folders = ArrayList<UserAlbum>()
         var marker: String? = null
         do {
             val body = JSONObject()
@@ -139,15 +149,17 @@ open class PhotosApi(
                 val f = r.optJSONObject("fields") ?: continue
                 if (f.optJSONObject("isDeleted")?.optLong("value") == 1L) continue
                 val type = f.optJSONObject("albumType")?.optLong("value") ?: 0L
-                if (type == 3L) continue // folder
                 val enc = f.optJSONObject("albumNameEnc")?.optString("value") ?: continue
                 val title = runCatching {
                     String(java.util.Base64.getMimeDecoder().decode(enc), Charsets.UTF_8)
                 }.getOrNull() ?: continue
-                all += UserAlbum(name, title)
+                val parent = f.optJSONObject("parentId")?.optString("value")?.takeIf { it.isNotEmpty() && !it.startsWith("----") }
+                if (type == 3L) folders += UserAlbum(name, title, parent, isFolder = true)
+                else all += UserAlbum(name, title, parent)
             }
             marker = j.optString("continuationMarker").ifEmpty { null }
         } while (marker != null && all.size < 2000)
+        lastFolders = folders
         return all
     }
 
@@ -182,6 +194,112 @@ open class PhotosApi(
             throw PhotosApiException(rec.optString("reason").ifEmpty { "iCloud couldn't create the album ($it)." })
         }
         return rec?.optString("recordName")?.ifEmpty { null } ?: recordName
+    }
+
+    /** New Folder (albums can be moved into it). */
+    suspend fun createFolder(name: String): String {
+        val recordName = UUID.randomUUID().toString().replace("-", "").uppercase()
+        val enc = java.util.Base64.getEncoder().encodeToString(name.toByteArray(Charsets.UTF_8))
+        fun typed(type: String, value: Any) = JSONObject().put("type", type).put("value", value)
+        val record = JSONObject()
+            .put("recordName", recordName)
+            .put("recordType", "CPLAlbum")
+            .put("fields", JSONObject()
+                .put("albumNameEnc", typed("ENCRYPTED_BYTES", enc))
+                .put("albumType", typed("INT64", 3))
+                .put("isDeleted", typed("INT64", 0))
+                .put("isExpunged", typed("INT64", 0))
+                .put("position", typed("INT64", System.currentTimeMillis())))
+        val body = JSONObject()
+            .put("operations", JSONArray().put(JSONObject().put("operationType", "create").put("record", record)))
+            .put("zoneID", zoneId())
+            .put("atomic", true)
+        val j = post("/records/modify", body)
+        val rec = j.optJSONArray("records")?.optJSONObject(0)
+        rec?.optString("serverErrorCode")?.ifEmpty { null }?.let {
+            throw PhotosApiException(rec.optString("reason").ifEmpty { "iCloud couldn't create the folder ($it)." })
+        }
+        return rec?.optString("recordName")?.ifEmpty { null } ?: recordName
+    }
+
+    /** Changes fields on an album or folder (its change tag looked up first; once more if it changed meanwhile). */
+    private suspend fun updateAlbumRecord(recordName: String, fields: JSONObject) {
+        var tag = lookupTag(recordName) ?: throw PhotosApiException("iCloud couldn't find that album. Pull to refresh and try again.")
+        for (attempt in 0..1) {
+            val record = JSONObject().put("recordName", recordName).put("recordType", "CPLAlbum")
+                .put("recordChangeTag", tag).put("fields", fields)
+            val body = JSONObject()
+                .put("operations", JSONArray().put(JSONObject().put("operationType", "update").put("record", record)))
+                .put("zoneID", zoneId())
+                .put("atomic", true)
+            val rec = post("/records/modify", body).optJSONArray("records")?.optJSONObject(0)
+            val err = rec?.optString("serverErrorCode")?.ifEmpty { null } ?: return
+            if (attempt == 0 && (err == "CONFLICT" || err == "OPLOCK" || err.contains("CHANGE_TAG"))) {
+                tag = lookupTag(recordName) ?: throw PhotosApiException("That album changed on another device. Pull to refresh and try again.")
+                continue
+            }
+            throw PhotosApiException(rec.optString("reason").ifEmpty { "iCloud refused the change ($err)." })
+        }
+    }
+
+    /** Rename Album (or folder). */
+    suspend fun renameAlbum(recordName: String, name: String) {
+        val enc = java.util.Base64.getEncoder().encodeToString(name.trim().toByteArray(Charsets.UTF_8))
+        updateAlbumRecord(recordName, JSONObject().put("albumNameEnc", JSONObject().put("type", "ENCRYPTED_BYTES").put("value", enc)))
+    }
+
+    /** Delete Album (or folder): the photos in it stay in your library, as on iPhone. */
+    suspend fun deleteAlbum(recordName: String) {
+        updateAlbumRecord(recordName, JSONObject().put("isDeleted", JSONObject().put("type", "INT64").put("value", 1)))
+    }
+
+    /** Move an album into a folder ([folder] null: back to the top level). */
+    suspend fun moveAlbum(recordName: String, folder: String?) {
+        updateAlbumRecord(
+            recordName,
+            JSONObject().put("parentId", JSONObject().put("type", "STRING").put("value", folder ?: "----Root-Folder----")),
+        )
+    }
+
+    /**
+     * Remove from Album: the photos stay in your library, only their place in the album goes.
+     * Each photo's membership record is found in the album's own listing.
+     */
+    suspend fun removeFromAlbum(album: UserAlbum, assets: List<Asset>): Int {
+        val want = assets.map { it.assetRecordName }.toHashSet()
+        val spec = AlbumSpec.user(album.recordName, album.title)
+        val found = HashMap<String, Pair<String, String>>()
+        val total = count(spec)
+        var start = 0
+        while (start < total && found.size < want.size) {
+            val recs = rawPage(spec, start, 100, DESIRED_KEYS)
+            var assetsHere = 0
+            for (i in 0 until recs.length()) {
+                val r = recs.optJSONObject(i) ?: continue
+                when (r.optString("recordType")) {
+                    "CPLContainerRelation" -> {
+                        val item = r.optJSONObject("fields")?.optJSONObject("itemId")?.optString("value") ?: continue
+                        if (item in want) found[item] = r.optString("recordName") to r.optString("recordChangeTag")
+                    }
+                    "CPLAsset" -> assetsHere++
+                }
+            }
+            if (assetsHere == 0) break
+            start += assetsHere
+        }
+        var removed = 0
+        for (chunk in found.values.chunked(100)) {
+            val ops = JSONArray()
+            for ((name, tag) in chunk) {
+                ops.put(JSONObject().put("operationType", "update").put("record", JSONObject()
+                    .put("recordName", name).put("recordType", "CPLContainerRelation").put("recordChangeTag", tag)
+                    .put("fields", JSONObject().put("isDeleted", JSONObject().put("type", "INT64").put("value", 1)))))
+            }
+            val recs = post("/records/modify", JSONObject().put("operations", ops).put("zoneID", zoneId()).put("atomic", false))
+                .optJSONArray("records") ?: JSONArray()
+            for (i in 0 until recs.length()) if (recs.optJSONObject(i)?.optString("serverErrorCode").isNullOrEmpty()) removed++
+        }
+        return removed
     }
 
     /** Add assets to an album (items already in it are left alone). Returns how many were added. */

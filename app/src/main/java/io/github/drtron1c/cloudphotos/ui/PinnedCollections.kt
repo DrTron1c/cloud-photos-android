@@ -107,13 +107,18 @@ fun setPinned(vm: MainViewModel, key: String, on: Boolean) {
 
 /** iPhone's touch-and-hold menu on a collection: Pin, or Unpin. */
 @Composable
-fun PinMenu(vm: MainViewModel, key: String, expanded: Boolean, onDismiss: () -> Unit) {
+fun PinMenu(vm: MainViewModel, key: String, expanded: Boolean, onDismiss: () -> Unit, extra: (@Composable (close: () -> Unit) -> Unit)? = null) {
     val pinned = isPinned(vm, key)
     IosMenu(expanded = expanded, onDismiss = onDismiss) {
         IosMenuItem(if (pinned) "Unpin" else "Pin", if (pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin) {
             onDismiss()
             setPinned(vm, key, !pinned)
             vm.toast(if (pinned) "Unpinned" else "Pinned to Collections")
+        }
+        // More for some (your albums: Rename, Move to Folder, Delete).
+        if (extra != null) {
+            IosMenuGap()
+            extra(onDismiss)
         }
     }
 }
@@ -124,14 +129,21 @@ fun PinMenu(vm: MainViewModel, key: String, expanded: Boolean, onDismiss: () -> 
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun Pinnable(vm: MainViewModel, pinKey: String?, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Pinnable(
+    vm: MainViewModel,
+    pinKey: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    extra: (@Composable (close: () -> Unit) -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Box(
             if (pinKey == null) modifier.clickable(onClick = onClick)
             else modifier.combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = if (isPinned(vm, pinKey)) "Unpin" else "Pin"),
         ) { content() }
-        if (pinKey != null) PinMenu(vm, pinKey, menu) { menu = false }
+        if (pinKey != null) PinMenu(vm, pinKey, menu, onDismiss = { menu = false }, extra = extra)
     }
 }
 
@@ -158,6 +170,10 @@ fun pinOptions(vm: MainViewModel, activity: FragmentActivity?): List<Pin> {
     out += spec("timelapse", AlbumSpec.TIMELAPSE)
     out += spec("screenshots", AlbumSpec.SCREENSHOTS)
     out += spec("bursts", AlbumSpec.BURSTS)
+    for ((k, v) in LOCAL_TYPES) out += virtual("type:$k", v.first, "type:$k") { vm.localTypeList(k) }
+    out += Pin("trips", "Trips", "trip") { vm.open(Route.Trips) }
+    out += virtual("featured", "Featured Photos", "featured") { vm.featuredList() }
+    out += virtual("wallpapers", "Wallpaper Suggestions", "wallpaper") { vm.wallpaperList() }
     out += virtual("edited", "Recently Edited", "edited") { vm.recentlyEditedList() }
     if (vm.settings.recentlyViewedEnabled) out += virtual("viewed", "Recently Viewed", "viewed") { vm.recentlyViewedList() }
     out += virtual("duplicates", "Duplicates", "duplicates") { vm.duplicatesList() }

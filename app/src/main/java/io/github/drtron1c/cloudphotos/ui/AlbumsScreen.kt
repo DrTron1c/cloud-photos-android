@@ -3,6 +3,10 @@ package io.github.drtron1c.cloudphotos.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +68,14 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.ScreenshotMonitor
+import androidx.compose.material.icons.outlined.Camera
+import androidx.compose.material.icons.outlined.Gif
+import androidx.compose.material.icons.outlined.Portrait
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -139,6 +151,14 @@ fun iconFor(spec: AlbumSpec): ImageVector = when (spec.icon) {
     "qr" -> Icons.Outlined.QrCode2
     "documents" -> Icons.Outlined.Description
     "ids" -> Icons.Outlined.Badge
+    "featured" -> Icons.Outlined.Star
+    "wallpaper" -> Icons.Outlined.Wallpaper
+    "trip" -> Icons.Outlined.Luggage
+    "folder" -> Icons.Outlined.Folder
+    "type:portrait" -> Icons.Outlined.Portrait
+    "type:animated" -> Icons.Outlined.Gif
+    "type:raw" -> Icons.Outlined.Camera
+    "type:screenrec" -> Icons.Outlined.ScreenshotMonitor
     else -> Icons.Outlined.Image
 }
 
@@ -159,10 +179,13 @@ enum class CollectionSection(val key: String, val title: String) {
     People("people", "People & Pets"),
     Pinned("pinned", "Pinned"),
     Memories("memories", "Memories"),
+    Trips("trips", "Trips"),
     Albums("albums", "Albums"),
     Shared("shared", "Shared Albums"),
+    Featured("featured", "Featured Photos"),
     MediaTypes("media", "Media Types"),
     Utilities("utilities", "Utilities"),
+    Wallpapers("wallpapers", "Wallpaper Suggestions"),
 }
 
 fun collectionOrder(vm: MainViewModel): List<CollectionSection> {
@@ -216,6 +239,17 @@ fun AlbumsTab(vm: MainViewModel) {
                 Box {
                     Pill(icon = Icons.Filled.MoreHoriz, onDark = false, onClick = { more = true })
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        // Which library Collections shows (iPhone's Personal / Shared Library choice).
+                        if (vm.zones.size > 1) {
+                            for (z in vm.zones) {
+                                DropdownMenuItem(
+                                    text = { Text(if (z == "PrimarySync") "Personal Library" else "Shared Library") },
+                                    leadingIcon = { if (vm.zone == z) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                                    onClick = { more = false; vm.switchZone(z) },
+                                )
+                            }
+                            HorizontalDivider(color = p.separator)
+                        }
                         for ((k, t) in listOf("large" to "Large Grid", "small" to "Small Grid", "mixed" to "Mixed Grid")) {
                             DropdownMenuItem(
                                 text = { Text(t) },
@@ -280,6 +314,50 @@ fun AlbumsTab(vm: MainViewModel) {
                         }
                     }
                 }
+                // Trips: stretches of photos far from home (worked out on this device).
+                CollectionSection.Trips -> if (vm.trips.isNotEmpty()) item(key = sec.key) {
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.open(Route.Trips) })
+                        if (!shut) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(vm.trips.take(12), key = { it.id }) { m -> TripCard(vm, m, Modifier.width(tile * 1.5f), height = tile * 1.1f) }
+                            }
+                        }
+                    }
+                }
+                // Featured Photos and Wallpaper Suggestions: picked on this device (never screenshots,
+                // documents, Hidden or Recently Deleted, or people you'd rather not see featured).
+                CollectionSection.Featured -> if (vm.featured.isNotEmpty()) item(key = sec.key) {
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.featuredList()?.let { vm.openList(it) } })
+                        if (!shut) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(vm.featured.take(30), key = { it }) { id ->
+                                    PhotoById(vm, id, Modifier.size(tile).clip(RoundedCornerShape(12.dp)).clickable {
+                                        val l = vm.featuredList() ?: return@clickable
+                                        vm.open(Route.Viewer(l.key, vm.featured.indexOf(id).coerceAtLeast(0)))
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+                CollectionSection.Wallpapers -> if (vm.wallpapers.isNotEmpty()) item(key = sec.key) {
+                    Column {
+                        CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.wallpaperList()?.let { vm.openList(it) } })
+                        if (!shut) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(vm.wallpapers.take(20), key = { it }) { id ->
+                                    // Phone-screen shaped, as iPhone shows them.
+                                    PhotoById(vm, id, Modifier.width(tile * 0.62f).height(tile * 1.3f).clip(RoundedCornerShape(14.dp)).clickable {
+                                        val l = vm.wallpaperList() ?: return@clickable
+                                        vm.open(Route.Viewer(l.key, vm.wallpapers.indexOf(id).coerceAtLeast(0)))
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
                 CollectionSection.Albums -> item(key = sec.key) {
                     Column {
                         CollectionHeader(sec.title, shut, { toggle(sec) }, onOpen = { vm.open(Route.AllAlbums) }) {
@@ -314,7 +392,13 @@ fun AlbumsTab(vm: MainViewModel) {
                     Column {
                         CollectionHeader(sec.title, shut, { toggle(sec) })
                         if (!shut) {
-                            CollectionButtonsRow(vm, AlbumSpec.MEDIA_TYPES.map { spec -> CollectionAction(iconFor(spec), spec.title, pinKeyFor(spec)) { openAlbum(vm, activity, spec) } })
+                            // iCloud's own, then the ones worked out on this device (shown once there are any).
+                            val local = LOCAL_TYPES.filter { (k, v) -> vm.index.entries.any { v.second(it) } }.map { (k, v) ->
+                                CollectionAction(iconFor(AlbumSpec.virtual("type:$k", v.first, "type:$k")), v.first, "type:$k") {
+                                    vm.localTypeList(k)?.let { vm.openList(it) } ?: vm.toast("Still organising your library…")
+                                }
+                            }
+                            CollectionButtonsRow(vm, AlbumSpec.MEDIA_TYPES.map { spec -> CollectionAction(iconFor(spec), spec.title, pinKeyFor(spec)) { openAlbum(vm, activity, spec) } } + local)
                         }
                     }
                 }
@@ -343,7 +427,7 @@ fun AlbumsTab(vm: MainViewModel) {
         if (vm.zone != "PrimarySync") {
             item {
                 Text(
-                    "You're viewing the Shared Library. Switch back to your Personal Library in Settings to see your own albums.",
+                    "You're viewing the Shared Library. Switch back to your Personal Library from ••• above or in Settings to see your own albums.",
                     color = p.secondaryLabel, fontSize = 13.sp,
                     modifier = Modifier.padding(18.dp),
                 )
@@ -574,7 +658,14 @@ internal fun SectionHeader(title: String, action: String? = null, onAction: () -
 }
 
 @Composable
-fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, title: String = list.spec.title, onClick: () -> Unit) {
+fun AlbumTile(
+    vm: MainViewModel,
+    list: MediaList,
+    size: Dp,
+    title: String = list.spec.title,
+    extra: (@Composable (close: () -> Unit) -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val p = LocalPalette.current
     val count = list.count
     // Cover = newest item, like the iPhone.
@@ -582,7 +673,7 @@ fun AlbumTile(vm: MainViewModel, list: MediaList, size: Dp, title: String = list
     val cover = if (coverIndex >= 0) list[coverIndex] else null
     LaunchedEffect(count, cover == null) { if (coverIndex >= 0) list.ensure(coverIndex) }
     // Touch and hold to pin it, as on iPhone.
-    Pinnable(vm, pinKeyFor(list.spec), onClick = onClick, modifier = Modifier.staggerIn().width(size)) {
+    Pinnable(vm, pinKeyFor(list.spec), onClick = onClick, modifier = Modifier.staggerIn().width(size), extra = extra) {
     Column {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(p.placeholder),
@@ -684,15 +775,46 @@ fun AllAlbumsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val wide = contentWidthDp() >= 600
-    val specs = remember(vm.userAlbums) {
-        listOf(AlbumSpec.LIBRARY.copy(title = "Recents"), AlbumSpec.FAVORITES) +
-            vm.userAlbums.map { AlbumSpec.user(it.recordName, it.title) }
+    // Folders (as on iPhone): open one to see the albums in it.
+    var folder by remember { mutableStateOf<UserAlbum?>(null) }
+    androidx.activity.compose.BackHandler(enabled = folder != null) { folder = folder?.parent?.let { pid -> vm.albumFolders.firstOrNull { it.recordName == pid } } }
+    val here = folder?.recordName
+    val knownFolders = remember(vm.albumFolders) { vm.albumFolders.map { it.recordName }.toSet() }
+    fun inHere(parent: String?) = if (here == null) parent == null || parent !in knownFolders else parent == here
+    val folders = vm.albumFolders.filter { inHere(it.parent) }
+    val albums = vm.userAlbums.filter { inHere(it.parent) }
+    val specs = remember(albums, here) {
+        (if (here == null) listOf(AlbumSpec.LIBRARY.copy(title = "Recents"), AlbumSpec.FAVORITES) else emptyList()) +
+            albums.map { AlbumSpec.user(it.recordName, it.title) }
     }
+    var plus by remember { mutableStateOf(false) }
+    var newAlbum by remember { mutableStateOf(false) }
+    var newFolder by remember { mutableStateOf(false) }
+    var albumMenu by remember { mutableStateOf<UserAlbum?>(null) }
+    var renaming by remember { mutableStateOf<UserAlbum?>(null) }
+    var moving by remember { mutableStateOf<UserAlbum?>(null) }
+    var deleting by remember { mutableStateOf<UserAlbum?>(null) }
+    if (newAlbum) NewAlbumDialog(onDismiss = { newAlbum = false }, onCreate = { t -> newAlbum = false; vm.createAlbum(t) })
+    if (newFolder) NewAlbumDialog(onDismiss = { newFolder = false }, onCreate = { t -> newFolder = false; vm.createFolder(t) }, title = "New Folder")
+    renaming?.let { a -> RenameDialog(if (a.isFolder) "Rename Folder" else "Rename Album", a.title, onDismiss = { renaming = null }) { t -> renaming = null; vm.renameAlbum(a, t) } }
+    moving?.let { a -> MoveToFolderDialog(vm, a) { moving = null } }
     Column(Modifier.fillMaxSize().background(p.background)) {
         Row(Modifier.fillMaxWidth().padding(top = top + 8.dp, start = 14.dp, end = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill(icon = Icons.AutoMirrored.Filled.ArrowBackIos, onDark = false, onClick = onBack)
+            Pill(icon = Icons.AutoMirrored.Filled.ArrowBackIos, onDark = false, onClick = {
+                val f = folder
+                if (f != null) folder = f.parent?.let { pid -> vm.albumFolders.firstOrNull { it.recordName == pid } } else onBack()
+            })
             Spacer(Modifier.width(12.dp))
-            Text("My Albums", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = p.label)
+            Text(folder?.title ?: "My Albums", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f))
+            if (!vm.offlineMode && here == null) {
+                Box {
+                    Pill(icon = Icons.Filled.Add, onDark = false, onClick = { plus = true })
+                    IosMenu(expanded = plus, onDismiss = { plus = false }) {
+                        IosMenuItem("New Album", Icons.Outlined.Collections) { plus = false; newAlbum = true }
+                        IosMenuItem("New Folder", Icons.Outlined.Folder) { plus = false; newFolder = true }
+                    }
+                }
+            }
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(if (wide) 170.dp else 150.dp),
@@ -701,26 +823,123 @@ fun AllAlbumsScreen(vm: MainViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            items(folders, key = { "folder-" + it.recordName }) { f ->
+                Box {
+                    FolderTile(vm, f, onClick = { folder = f }, onLongClick = { albumMenu = f })
+                    AlbumMenu(vm, f, albumMenu == f, onDismiss = { albumMenu = null }, onRename = { renaming = f }, onMove = { moving = f }, onDelete = { deleting = f })
+                }
+            }
             items(specs, key = { it.key }) { spec ->
-                AlbumTileAdaptive(vm, vm.list(spec)) { vm.openAlbum(spec) }
+                val ua = albums.firstOrNull { AlbumSpec.user(it.recordName, it.title).key == spec.key }
+                AlbumTileAdaptive(
+                    vm, vm.list(spec),
+                    extra = if (ua == null || vm.offlineMode) null else ({ close ->
+                        AlbumMenuItems(vm, ua, close, onRename = { renaming = ua }, onMove = { moving = ua }, onDelete = { deleting = ua })
+                    }),
+                ) { vm.openAlbum(spec) }
             }
         }
     }
+    deleting?.let { a ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete “${a.title}”?") },
+            text = { Text(if (a.isFolder) "The folder is deleted. The albums in it move to My Albums, and all their photos stay." else "The album is deleted. Its photos stay in your library.") },
+            confirmButton = { TextButton(onClick = { deleting = null; vm.deleteAlbum(a) }) { Text("Delete", color = p.destructive) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Touch and hold an album or folder: Rename, Move to Folder, Delete (as on iPhone). */
+@Composable
+private fun AlbumMenu(
+    vm: MainViewModel, a: UserAlbum, expanded: Boolean, onDismiss: () -> Unit,
+    onRename: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit,
+) {
+    IosMenu(expanded = expanded, onDismiss = onDismiss) { AlbumMenuItems(vm, a, onDismiss, onRename, onMove, onDelete) }
 }
 
 @Composable
-private fun AlbumTileAdaptive(vm: MainViewModel, list: MediaList, onClick: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        AlbumTile(vm, list, maxWidth, onClick = onClick)
+private fun AlbumMenuItems(vm: MainViewModel, a: UserAlbum, close: () -> Unit, onRename: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit) {
+    IosMenuItem(if (a.isFolder) "Rename Folder" else "Rename Album", Icons.Outlined.Edit) { close(); onRename() }
+    if (!a.isFolder && vm.albumFolders.isNotEmpty()) IosMenuItem("Move to Folder…", Icons.Outlined.DriveFileMove) { close(); onMove() }
+    IosMenuItem(if (a.isFolder) "Delete Folder" else "Delete Album", Icons.Outlined.Delete, destructive = true) { close(); onDelete() }
+}
+
+/** A folder of albums: a stack of its first albums' covers. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderTile(vm: MainViewModel, f: UserAlbum, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val p = LocalPalette.current
+    val inside = vm.userAlbums.count { it.parent == f.recordName } + vm.albumFolders.count { it.parent == f.recordName }
+    Column(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(p.card), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Folder, null, tint = p.accent, modifier = Modifier.size(56.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(f.title, color = p.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (inside == 1) "1 item" else "$inside items", color = p.secondaryLabel, fontSize = 13.sp)
     }
 }
 
 @Composable
-fun NewAlbumDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+private fun AlbumTileAdaptive(vm: MainViewModel, list: MediaList, extra: (@Composable (close: () -> Unit) -> Unit)? = null, onClick: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        AlbumTile(vm, list, maxWidth, extra = extra, onClick = onClick)
+    }
+}
+
+/** Rename (an album, folder…): the current name to change. */
+@Composable
+fun RenameDialog(title: String, current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Title") }) },
+        confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank() && name.trim() != current) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Move to Folder: one of your folders, or out to the top level. */
+@Composable
+fun MoveToFolderDialog(vm: MainViewModel, album: UserAlbum, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move “${album.title}”") },
+        text = {
+            Column {
+                // A folder can't go inside itself.
+                val options = listOf<UserAlbum?>(null) + vm.albumFolders.filter { it.recordName != album.recordName }
+                val known = vm.albumFolders.map { it.recordName }.toSet()
+                for (f in options) {
+                    val here = if (f == null) album.parent == null || album.parent !in known else album.parent == f.recordName
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = !here) { onDismiss(); vm.moveAlbum(album, f) }
+                            .padding(vertical = 12.dp, horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(if (f == null) Icons.Outlined.Collections else Icons.Outlined.Folder, null, tint = p.accent)
+                        Spacer(Modifier.width(12.dp))
+                        Text(f?.title ?: "My Albums (no folder)", color = if (here) p.secondaryLabel else p.label, modifier = Modifier.weight(1f))
+                        if (here) Icon(Icons.Filled.Check, null, tint = p.secondaryLabel)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun NewAlbumDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit, title: String = "New Album") {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Album") },
+        title = { Text(title) },
         text = {
             OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Title") })
         },

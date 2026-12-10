@@ -69,6 +69,9 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material.icons.outlined.Cast
@@ -1001,6 +1004,19 @@ fun ViewerScreen(
                 }
                 IosMenuItem("Slideshow", Icons.Outlined.Slideshow) { menu = false; vm.open(Route.Slideshow(list.key, pager.currentPage)) }
                 if (editable) IosMenuItem("Add to Album", Icons.Outlined.Collections) { menu = false; addToAlbum = a }
+                // In one of your albums: Remove from Album (it stays in the library).
+                vm.userAlbumOf(list)?.let { ua ->
+                    if (online) IosMenuItem("Remove from Album", Icons.Outlined.RemoveCircleOutline, destructive = true) { menu = false; vm.removeFromAlbum(ua, listOf(a)) }
+                }
+                // In someone's photos (People): Make Key Photo, and "this isn't them".
+                val personId = spec.key.removePrefix("virtual:person:").takeIf { spec.key.startsWith("virtual:person:") }
+                val person = personId?.let { pid -> vm.people.firstOrNull { it.person.id == pid } }
+                if (person != null) {
+                    IosMenuItem("Make Key Photo", Icons.Outlined.AccountCircle) { menu = false; vm.setPersonKey(person.person.id, a) }
+                    IosMenuItem("This Isn't ${person.person.name.ifBlank { "Them" }}", Icons.Outlined.PersonRemove) {
+                        menu = false; vm.notThisPerson(person.person.id, listOf(a))
+                    }
+                }
                 if (editable && spec.kind != AlbumKind.Deleted) {
                     IosMenuItem("Adjust Date & Time", Icons.Outlined.CalendarMonth) { menu = false; adjustDateFor = a }
                     IosMenuItem("Adjust Location", Icons.Outlined.Place) { menu = false; adjustPlaceFor = a }
