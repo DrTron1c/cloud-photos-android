@@ -935,7 +935,7 @@ fun MoveToFolderDialog(vm: MainViewModel, album: UserAlbum, onDismiss: () -> Uni
 }
 
 @Composable
-fun NewAlbumDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit, title: String = "New Album") {
+fun NewAlbumDialog(onDismiss: () -> Unit, title: String = "New Album", onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
