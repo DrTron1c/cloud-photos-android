@@ -133,6 +133,81 @@ class MediaExtrasOnDeviceTest {
         assertTrue("trimmed to $ms ms", ms in 700..1400)
     }
 
+    /** A 2-second 640×480 test video: grey, with a red top-left quarter. */
+    @OptIn(UnstableApi::class)
+    private suspend fun quarterVideo(): File {
+        val frame = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+        Canvas(frame).apply {
+            drawColor(Color.rgb(128, 128, 128))
+            drawRect(0f, 0f, 320f, 240f, Paint().apply { color = Color.rgb(230, 20, 20) })
+        }
+        val png = File(dir, "quarter.png").also { f -> f.outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val source = File(dir, "quarter.mp4")
+        source.delete()
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                val t = Transformer.Builder(ctx).addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) { cont.resume(Unit) }
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { cont.resumeWithException(exportException) }
+                }).build()
+                val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(png))).setDurationUs(2_000_000).setFrameRate(30).build()
+                t.start(Composition.Builder(EditedMediaItemSequence(item)).build(), source.path)
+            }
+        }
+        return source
+    }
+
+    private fun middleFrame(f: File): Bitmap {
+        val r = MediaMetadataRetriever()
+        r.setDataSource(f.path)
+        val b = r.getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        r.release()
+        return b
+    }
+
+    private fun Bitmap.at(fx: Float, fy: Float): Int = getPixel((width * fx).toInt().coerceIn(0, width - 1), (height * fy).toInt().coerceIn(0, height - 1))
+    private fun isRed(c: Int) = Color.red(c) > 150 && Color.green(c) < 90 && Color.blue(c) < 90
+    private fun isGrey(c: Int) = kotlin.math.abs(Color.red(c) - Color.blue(c)) < 40 && Color.red(c) in 70..190
+
+    /** The video editor: turning anticlockwise and cropping move the picture the way the photo editor does. */
+    @Test
+    fun turnsAndCropsAVideo() = runBlocking {
+        val source = quarterVideo()
+        val out = File(dir, "turned.mp4").also { it.delete() }
+        // A quarter turn anticlockwise, then keep the left half.
+        val edit = VideoEdits.Edit(geometry = EditGeometry(turns = 1), crop = floatArrayOf(0f, 0f, 0.5f, 1f), mute = true)
+        VideoEdits.export(ctx, source, out, 0, 0, edit) {}
+        val b = middleFrame(out)
+        Log.i("CompanionTest", "VIDEO_TURN size=${b.width}x${b.height} top=${Integer.toHexString(b.at(0.5f, 0.25f))} bottom=${Integer.toHexString(b.at(0.5f, 0.75f))}")
+        // 640×480 turned is 480×640; the left half is 240×640.
+        assertEquals(240.0, b.width.toDouble(), 8.0)
+        assertEquals(640.0, b.height.toDouble(), 8.0)
+        // The red top-left quarter ends up bottom-left after turning anticlockwise.
+        assertTrue("bottom should be red", isRed(b.at(0.5f, 0.75f)))
+        assertTrue("top should be grey", isGrey(b.at(0.5f, 0.25f)))
+    }
+
+    /** The video editor's look is the photo editor's: warmth warms, vignette darkens the corners. */
+    @Test
+    fun givesAVideoTheEditedLook() = runBlocking {
+        val source = quarterVideo()
+        val out = File(dir, "look.mp4").also { it.delete() }
+        val recipe = EditRecipe().with(Adjust.Warmth, 1f).with(Adjust.Vignette, 1f).with(Adjust.Sharpness, 0.5f)
+        VideoEdits.export(ctx, source, out, 0, 0, VideoEdits.Edit(recipe = recipe)) {}
+        val b = middleFrame(out)
+        val mid = b.at(0.75f, 0.6f)
+        val corner = b.at(0.98f, 0.98f)
+        Log.i("CompanionTest", "VIDEO_LOOK mid=${Integer.toHexString(mid)} corner=${Integer.toHexString(corner)}")
+        // The same warmth on a photo's grey, for comparison: red up, blue down.
+        val cube = VideoEdits.cube(EditRecipe().with(Adjust.Warmth, 1f))
+        val expect = cube[16][16][16]
+        Log.i("CompanionTest", "VIDEO_LOOK expect=${Integer.toHexString(expect)}")
+        assertTrue("warmer: ${Integer.toHexString(mid)}", Color.red(mid) > Color.blue(mid) + 15)
+        assertTrue("cube warmer too", Color.red(expect) > Color.blue(expect) + 15)
+        val lum = { c: Int -> Color.red(c) + Color.green(c) + Color.blue(c) }
+        assertTrue("corner darker: ${lum(corner)} vs ${lum(mid)}", lum(corner) < lum(mid) - 60)
+    }
+
     /** The text reader runs on Android and reads printed words (downloads the model like the app). */
     @Test
     fun readsTextOnDevice() = runBlocking {

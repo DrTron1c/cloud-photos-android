@@ -50,6 +50,29 @@ class MarkStroke(
     fun withBox(x0: Float, y0: Float, x1: Float, y1: Float) = MarkStroke(tool, color, width, floatArrayOf(x0, y0, x1, y1), shape, text, opacity, extra)
     fun with(color: Int = this.color, opacity: Float = this.opacity, text: String = this.text, width: Float = this.width) =
         MarkStroke(tool, color, width, points, shape, text, opacity, extra)
+
+    /** The item's box as fractions of the photo: left, top, right, bottom. */
+    fun box(): FloatArray {
+        var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
+        var i = 0
+        while (i + 1 < points.size) {
+            l = min(l, points[i]); r = max(r, points[i]); t = min(t, points[i + 1]); b = max(b, points[i + 1])
+            i += 2
+        }
+        return if (points.size < 2) floatArrayOf(0f, 0f, 0f, 0f) else floatArrayOf(l, t, r, b)
+    }
+
+    /** Stretched from box [f] to box [t] (left, top, right, bottom): how a picked item is resized. */
+    fun refit(f: FloatArray, t: FloatArray): MarkStroke {
+        val fw = f[2] - f[0]; val fh = f[3] - f[1]
+        val sx = if (fw > 1e-5f) (t[2] - t[0]) / fw else 1f
+        val sy = if (fh > 1e-5f) (t[3] - t[1]) / fh else 1f
+        return MarkStroke(
+            tool, color, width,
+            FloatArray(points.size) { if (it % 2 == 0) t[0] + (points[it] - f[0]) * sx else t[1] + (points[it] - f[1]) * sy },
+            shape, text, opacity, extra,
+        )
+    }
 }
 
 /** The colour side of the editor: filters and Adjust values as one 4×5 colour matrix. */
@@ -251,7 +274,8 @@ object EditRender {
         return (c + k * (c - blur)).roundToInt().coerceIn(0, 255)
     }
 
-    private fun tone(c: Int, lut: IntArray, vib: Float): Int {
+    /** The tone curve and vibrance on one colour (also built into videos' colour cube). */
+    internal fun tone(c: Int, lut: IntArray, vib: Float): Int {
         var r = lut[(c shr 16) and 255]
         var g = lut[(c shr 8) and 255]
         var b = lut[c and 255]
@@ -437,6 +461,7 @@ object EditRender {
         crop: FloatArray,
         recipe: EditRecipe,
         strokes: List<MarkStroke>,
+        aiNote: String? = null,
     ): File {
         val geo = geometry(bitmap, geometry)
         val w = geo.width
@@ -478,6 +503,11 @@ object EditRender {
             exif.setAttribute(ExifInterface.TAG_DATETIME, stamp)
             exif.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, offset)
             exif.setAttribute(ExifInterface.TAG_SOFTWARE, "Cloud Photos")
+            // Made with the on-device AI tools: said so in the photo itself.
+            if (aiNote != null) {
+                exif.setAttribute(ExifInterface.TAG_SOFTWARE, "Cloud Photos (edited with AI: $aiNote)")
+                exif.setAttribute(ExifInterface.TAG_USER_COMMENT, "Edited with on-device AI: $aiNote")
+            }
             if (asset.latitude != null && asset.longitude != null) exif.setLatLong(asset.latitude, asset.longitude)
             exif.saveAttributes()
         }

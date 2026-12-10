@@ -223,7 +223,7 @@ class ScreensOnDeviceTest {
         val assets = dates.mapIndexed { i, t ->
             val tall = rnd.nextInt(3) == 0
             val pic = picture(rnd, if (tall) 900 else 1200, if (tall) 1200 else 900)
-            if (i == qrPhoto) drawQr(pic, "https://example.com/menu")
+            if (i == qrPhoto) drawQr(pic)
             val thumb = save(pic, File(dir, "t$i.jpg"), 360)
             val full = save(pic, File(dir, "f$i.jpg"), 1200)
             pic.recycle()
@@ -263,11 +263,43 @@ class ScreensOnDeviceTest {
         return SampleLibrary(ctx, assets, albums, shots)
     }
 
-    /** A QR code for [text], printed in the middle of [pic] on a white card. */
-    private fun drawQr(pic: Bitmap, text: String) {
-        val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0)
-        val cell = minOf(pic.width, pic.height) / 2 / (m.width + 8)
-        val side = (m.width + 8) * cell
+    /**
+     * The QR code for "https://example.com/menu" (version 2, error correction M), module by module.
+     * Written out here because the app only carries the QR reader, not the writer.
+     */
+    private val menuQr = listOf(
+            "1111111001000100101111111",
+            "1000001011011111101000001",
+            "1011101001110010001011101",
+            "1011101011010111001011101",
+            "1011101000101100101011101",
+            "1000001010100011001000001",
+            "1111111010101010101111111",
+            "0000000000001010100000000",
+            "1111101111101100010101010",
+            "1100000101000100010100010",
+            "0101001011011111100101011",
+            "0110010111110011101100001",
+            "1011011101010111011010111",
+            "1001010011101100100101010",
+            "1010101101100011001111011",
+            "1011010111001011111110001",
+            "1110001010001110111110100",
+            "0000000010100001100011000",
+            "1111111011111010101010111",
+            "1000001000110010100011001",
+            "1011101010011111111110100",
+            "1011101011001101011011111",
+            "1011101010100111000001101",
+            "1000001011000000110111001",
+            "1111111010000110011111111",
+    )
+
+    /** That QR code, printed in the middle of [pic] on a white card. */
+    private fun drawQr(pic: Bitmap) {
+        val n = menuQr.size
+        val cell = minOf(pic.width, pic.height) / 2 / (n + 8)
+        val side = (n + 8) * cell
         val x0 = (pic.width - side) / 2
         val y0 = (pic.height - side) / 2
         val c = android.graphics.Canvas(pic)
@@ -275,7 +307,7 @@ class ScreensOnDeviceTest {
         paint.color = android.graphics.Color.WHITE
         c.drawRect(x0.toFloat(), y0.toFloat(), (x0 + side).toFloat(), (y0 + side).toFloat(), paint)
         paint.color = android.graphics.Color.BLACK
-        for (y in 0 until m.height) for (x in 0 until m.width) if (m[x, y]) {
+        for (y in 0 until n) for (x in 0 until n) if (menuQr[y][x] == '1') {
             val l = x0 + (x + 4) * cell
             val t = y0 + (y + 4) * cell
             c.drawRect(l.toFloat(), t.toFloat(), (l + cell).toFloat(), (t + cell).toFloat(), paint)
@@ -525,7 +557,51 @@ class ScreensOnDeviceTest {
             Thread.sleep(800)
             ui { vm.open(Route.Editor(key, 3)) }
             shot("editor-$mode", 3500)
+            if (mode == "light") {
+                // Live: the motion's frames; touch one to look at it (Make Key Photo).
+                tapDesc("Live", (60 * d).toInt(), h - (40 * d).toInt())
+                Thread.sleep(3000)
+                findDesc("Live Photo frames")?.let { r -> sh("input tap ${r.left + r.width() * 7 / 10} ${r.centerY()}") }
+                shot("editor-live", 2000)
+                // Markup › + › Square: it's picked (dashed frame, resize handle); drag it somewhere else.
+                tapDesc("Markup", w / 2, h - (40 * d).toInt())
+                Thread.sleep(1200)
+                tapDesc("Add text, signature or shape", w / 2, h - (120 * d).toInt())
+                Thread.sleep(1200)
+                tapDesc("Square", w / 2, h / 2)
+                shot("editor-markup-square", 1500)
+                val ex = w / 2f
+                val ey = h * 0.42f
+                val t2 = android.os.SystemClock.uptimeMillis()
+                touch(android.view.MotionEvent.ACTION_DOWN, ex, ey, t2)
+                for (k in 1..10) { Thread.sleep(16); touch(android.view.MotionEvent.ACTION_MOVE, ex + k * 9 * d, ey + k * 5 * d, t2) }
+                touch(android.view.MotionEvent.ACTION_UP, ex + 90 * d, ey + 50 * d, t2)
+                shot("editor-markup-moved", 1200)
+                // Crop › Auto straighten.
+                tapDesc("Crop", w / 2, h - (40 * d).toInt())
+                Thread.sleep(1200)
+                tapDesc("AUTO", w / 3, h - (150 * d).toInt())
+                shot("editor-crop-auto", 2500)
+                // ••• › Appearance.
+                tapDesc("More", w - (120 * d).toInt(), (40 * d).toInt())
+                shot("editor-menu", 1500)
+                sh("input keyevent 4")
+                Thread.sleep(800)
+            }
             ui { vm.back() }
+            Thread.sleep(1000)
+            if (mode == "light") {
+                // A video: Video (trim, sound), then turned in Crop — the preview turns too.
+                ui { vm.open(Route.Editor(key, videoAt)) }
+                shot("editor-video", 4000)
+                tapDesc("Crop", w / 2, h - (40 * d).toInt())
+                Thread.sleep(1500)
+                tapDesc("Rotate", (110 * d).toInt(), h - (150 * d).toInt())
+                Thread.sleep(800)
+                tapDesc("Video", (60 * d).toInt(), h - (40 * d).toInt())
+                shot("editor-video-turned", 4000)
+                ui { vm.back() }
+            }
             Thread.sleep(1000)
         }
     }

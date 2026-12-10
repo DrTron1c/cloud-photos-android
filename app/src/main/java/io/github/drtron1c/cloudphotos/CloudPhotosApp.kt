@@ -87,6 +87,7 @@ class AppGraph(context: Context) {
     val smart = SmartSearch(context.applicationContext, settings)
     val vision = io.github.drtron1c.cloudphotos.ai.Vision(context.applicationContext)
     val subjects = io.github.drtron1c.cloudphotos.ai.SubjectLift(context.applicationContext)
+    val photoTools = io.github.drtron1c.cloudphotos.ai.PhotoTools(context.applicationContext)
 
     init {
         photos.zoneName = settings.zone

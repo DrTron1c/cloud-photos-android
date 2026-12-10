@@ -535,6 +535,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             tab = Tab.Library
             rememberPassword = false
             settings.autoUpload = false
+            // Markup's saved signatures are personal: they go with the account.
+            settings.signatures = ""
             AutoUploadWorker.schedule(getApplication(), false, true)
             // Leave nothing of the library behind on this device.
             clearOffline()
@@ -1450,7 +1452,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Duplicate: a new copy of each item in iCloud — of what you see (an edited photo's copy has the
      * edit applied). Live Photos are copied as still photos (iCloud's web uploads can't pair one).
      */
-    fun duplicate(assets: List<Asset>, done: () -> Unit = {}) {
+    fun duplicate(all: List<Asset>, done: () -> Unit = {}) {
+        // Never Hidden ones: the copy would turn up in the library.
+        val assets = all.filter { !it.isHidden }
+        if (assets.size < all.size) toast(HIDDEN_STAYS)
         if (assets.isEmpty()) return
         viewModelScope.launch {
             val dir = File(getApplication<Application>().cacheDir, "duplicate").apply { mkdirs() }
@@ -2121,8 +2126,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // Trim
 
     /** Saves the part of a video between [startMs] and [endMs] as a new clip (to iCloud, or this device). */
-    fun trimVideo(asset: Asset, startMs: Long, endMs: Long, done: () -> Unit) {
+    /**
+     * Saves a video's edit — trim, mute, look, crop — as a new clip (the original stays as it is):
+     * into the library when uploading is available, otherwise to this device.
+     */
+    fun saveVideoEdit(asset: Asset, startMs: Long, endMs: Long, edit: VideoEdits.Edit, done: () -> Unit) {
+        if (asset.isHidden) { toast(HIDDEN_STAYS); return }
         val app = getApplication<Application>()
+        val word = if (edit.redraws || edit.mute) "Saving" else "Trimming"
         viewModelScope.launch {
             busy = "Downloading the video…"
             val dir = File(app.cacheDir, "trim").apply { mkdirs() }
@@ -2130,8 +2141,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var output: File? = null
             try {
                 input = graph.media.downloadCurrent(asset, dir, compatible = false)
-                output = File(dir, asset.filename.substringBeforeLast('.') + "_trim.MP4")
-                VideoTrimmer.trim(app, input, output, startMs, endMs) { p -> busy = "Trimming… ${(p * 100).toInt()}%" }
+                val suffix = if (edit.redraws || edit.mute) "_edit" else "_trim"
+                output = File(dir, asset.filename.substringBeforeLast('.') + suffix + ".MP4")
+                VideoEdits.export(app, input, output, startMs, endMs, edit) { p -> busy = "$word… ${(p * 100).toInt()}%" }
                 if (canUpload) {
                     busy = "Adding to your library…"
                     graph.photos.upload(output, output.name, asset.date + startMs)
@@ -2149,7 +2161,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Throwable) {
                 busy = null
-                toast("Couldn't trim the video: ${e.message ?: e.javaClass.simpleName}")
+                toast("Couldn't save the video: ${e.message ?: e.javaClass.simpleName}")
             } finally {
                 busy = null
                 input?.delete()
@@ -2330,6 +2342,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Save the frame on screen as a photo (to this device, or to your iCloud library). */
     fun saveFrame(asset: Asset, frame: Bitmap, positionMs: Long, toLibrary: Boolean) {
+        if (toLibrary && asset.isHidden) { toast(HIDDEN_STAYS); return }
         val app = getApplication<Application>()
         val base = asset.filename.substringBeforeLast('.')
         val name = "${base}_frame_${positionMs / 1000}s.JPG"
@@ -2645,6 +2658,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The editor's Clean Up / Extend / Reframe model (on this device). */
+    val photoTools get() = graph.photoTools
+
+    /** Where the subject is in [bitmap] (for Portrait, Reframe and tapping in Clean Up); nothing kept. */
+    suspend fun subjectMaskFor(bitmap: Bitmap): io.github.drtron1c.cloudphotos.ai.SubjectMask? =
+        if (!graph.subjects.ready) null else runCatching { graph.subjects.find("edit:" + System.nanoTime(), bitmap, remember = false) }.getOrNull()
+
+    /** Downloads the editor's [kind] model ("tools" = Clean Up, "subject" = subjects), once. */
+    fun downloadEditModel(kind: String, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val pack = if (kind == "tools") graph.photoTools.pack else graph.subjects.pack
+            if (kind != "tools") settings.subjectLiftAsked = true
+            busy = "Downloading (${megabytes(pack.downloadSize)}, once)…"
+            val ok = pack.download(http)
+            busy = null
+            if (!ok) toast("Couldn't download the model")
+            done(ok)
+        }
+    }
+
     /** Get (or remove) the subject-lifting model. */
     fun setSubjectLift(on: Boolean) {
         settings.subjectLiftAsked = true
@@ -2771,8 +2804,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Paste Edits on photos (each saved as a new photo, like every edit here). */
     fun pasteEdits(assets: List<Asset>) {
         val r = copiedEdits ?: return
-        val photos = assets.filter { !it.isVideo && it.displayImage != null }
-        if (photos.isEmpty()) { toast("Edits can only be pasted on photos"); return }
+        // Never on Hidden ones: the edited copy would turn up in the library.
+        if (assets.any { it.isHidden }) toast(HIDDEN_STAYS)
+        val photos = assets.filter { !it.isVideo && !it.isHidden && it.displayImage != null }
+        if (photos.isEmpty()) { if (assets.none { it.isHidden }) toast("Edits can only be pasted on photos"); return }
         viewModelScope.launch {
             var ok = 0
             try {
@@ -2803,6 +2838,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val HIDDEN_STAYS = "Hidden photos stay in Hidden — no copies are made of them"
+
     fun saveEdit(
         asset: Asset,
         bitmap: Bitmap,
@@ -2810,13 +2847,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         crop: FloatArray,
         recipe: EditRecipe,
         strokes: List<MarkStroke>,
+        aiNote: String? = null,
         done: () -> Unit,
     ) {
+        if (asset.isHidden) { toast(HIDDEN_STAYS); return }
         viewModelScope.launch {
             busy = "Saving copy…"
             try {
                 val file = withContext(Dispatchers.Default) {
-                    EditRender.render(getApplication<Application>().cacheDir, asset, bitmap, geometry, crop, recipe, strokes)
+                    EditRender.render(getApplication<Application>().cacheDir, asset, bitmap, geometry, crop, recipe, strokes, aiNote)
                 }
                 val base = asset.filename.substringBeforeLast('.')
                 try {

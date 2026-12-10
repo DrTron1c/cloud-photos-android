@@ -6,80 +6,15 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.OptIn
-import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.EditedMediaItemSequence
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
-import androidx.media3.transformer.Transformer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
-/** Cuts a video down to a part of it, on the device (Media3 Transformer). */
+/** Cuts a video down to a part of it, on the device (Media3 Transformer), and saves clips to the gallery. */
 @OptIn(UnstableApi::class)
 object VideoTrimmer {
-    suspend fun trim(context: Context, input: File, output: File, startMs: Long, endMs: Long, onProgress: (Float) -> Unit) {
-        try {
-            run(context, input, output, startMs, endMs, Composition.HDR_MODE_KEEP_HDR, onProgress)
-        } catch (e: ExportException) {
-            // Some phones can't write HDR (iPhone Dolby Vision) video: fall back to a standard one.
-            output.delete()
-            run(context, input, output, startMs, endMs, Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL, onProgress)
-        }
-    }
-
-    private suspend fun run(
-        context: Context, input: File, output: File, startMs: Long, endMs: Long, hdrMode: Int, onProgress: (Float) -> Unit,
-    ) = withContext(Dispatchers.Main) {
-        val item = MediaItem.Builder()
-            .setUri(Uri.fromFile(input))
-            .setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
-            )
-            .build()
-        val composition = Composition.Builder(EditedMediaItemSequence(EditedMediaItem.Builder(item).build()))
-            .setHdrMode(hdrMode)
-            .build()
-        val holder = ProgressHolder()
-        var transformer: Transformer? = null
-        val poll = launch {
-            while (true) {
-                val t = transformer
-                if (t != null && t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress / 100f)
-                delay(300)
-            }
-        }
-        try {
-            suspendCancellableCoroutine { cont ->
-                val t = Transformer.Builder(context)
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                            if (cont.isActive) cont.resume(Unit)
-                        }
-
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                            if (cont.isActive) cont.resumeWithException(exportException)
-                        }
-                    })
-                    .build()
-                transformer = t
-                cont.invokeOnCancellation { t.cancel() }
-                t.start(composition, output.path)
-            }
-        } finally {
-            poll.cancel()
-        }
-    }
+    suspend fun trim(context: Context, input: File, output: File, startMs: Long, endMs: Long, onProgress: (Float) -> Unit) =
+        VideoEdits.export(context, input, output, startMs, endMs, VideoEdits.Edit(), onProgress)
 
     /** No iCloud upload available: the clip goes to Movies › Cloud Photos. */
     fun saveToGallery(context: Context, file: File, dateTaken: Long): Uri {

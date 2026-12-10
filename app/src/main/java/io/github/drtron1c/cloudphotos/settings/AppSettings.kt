@@ -51,6 +51,8 @@ object Keys {
     const val COPIED_EDITS = "copied_edits"
     const val EDIT_RECIPES = "edit_recipes"
     const val SHOW_SCREENSHOTS = "show_screenshots"
+    const val EDITOR_APPEARANCE = "editor_appearance"
+    const val SIGNATURES = "markup_signatures"
     const val UPLOAD_NOW_UNTIL = "upload_now_until"
     const val SHOW_HIDDEN_ALBUM = "show_hidden_album"
     const val SHOW_RATINGS = "show_rating_controls"
@@ -146,6 +148,10 @@ class AppSettings(private val prefs: SharedPreferences) {
     var libraryFilter by str(Keys.LIBRARY_FILTER, "all")
     /** View Options › Screenshots: off leaves screenshots out of the Library grid (they stay in Screenshots). */
     var showScreenshots by bool(Keys.SHOW_SCREENSHOTS, true)
+    /** Edit › ••• › Appearance: "system", "dark" or "light". */
+    var editorAppearance by str(Keys.EDITOR_APPEARANCE, "system")
+    /** Markup › Signature: the signatures you made, kept for next time (this device only). */
+    var signatures by str(Keys.SIGNATURES, "")
     /** Settings › Show Hidden Album (as on iPhone): off takes Hidden out of Collections and the sidebar. */
     var showHiddenAlbum by bool(Keys.SHOW_HIDDEN_ALBUM, true)
     /** Settings › Show Rating Controls (iOS 27): the stars in Info and the rating filter. */

@@ -374,9 +374,10 @@ private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean,
                 else EditorScreen(vm, asset) { back() }
             }
             is Route.Trim -> {
+                // Videos are edited in the editor, which opens on Video (trim).
                 val asset = vm.listByKey(route.key)?.get(route.index)
                 if (asset == null) LaunchedEffect(Unit) { back() }
-                else TrimScreen(vm, asset) { back() }
+                else EditorScreen(vm, asset) { back() }
             }
             is Route.MemoryPlayer -> {
                 val memory = vm.memoryById(route.id)

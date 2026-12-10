@@ -210,12 +210,15 @@ fun newPlayer(
     muted: Boolean = false,
     cache: io.github.drtron1c.cloudphotos.photos.MediaCache? = null,
     cacheKey: String? = null,
+    effects: List<androidx.media3.common.Effect> = emptyList(),
 ): ExoPlayer =
     ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(cache?.factoryFor(uri) ?: DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http))))
         .setLoadControl(quickStartLoadControl())
         .build()
         .apply {
+            // The video editor's preview: its edits drawn on each frame (set before preparing).
+            if (effects.isNotEmpty()) setVideoEffects(effects)
             setMediaItem(MediaItem.Builder().setUri(uri).apply { if (cacheKey != null) setCustomCacheKey(cacheKey) }.build())
             repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             volume = if (muted) 0f else 1f
@@ -413,7 +416,8 @@ fun ViewerScreen(
             code == KeyEvent.KEYCODE_F || code == KeyEvent.KEYCODE_PERIOD -> { if (editable) vm.toggleFavorite(a); true }
             code == KeyEvent.KEYCODE_I -> { animateInfo(!infoTarget); true }
             code == KeyEvent.KEYCODE_E -> {
-                if (editable && !a.isGif) {
+                // Never for Hidden: edits are saved as a new copy, which would turn up in the library.
+                if (editable && !a.isGif && !isPrivate(a)) {
                     if (!a.isVideo) vm.open(Route.Editor(list.key, pager.currentPage))
                     else if (vm.canUpload) vm.open(Route.Trim(list.key, pager.currentPage))
                 }
@@ -922,7 +926,8 @@ fun ViewerScreen(
                 }
                 infoButton()
                 // Edit: the editor for photos, trimming for videos (as iPhone's video editor opens on its trim).
-                if (editable && current != null && !current.isGif && (!current.isVideo || vm.canUpload)) {
+                // Not for Hidden or Recently Deleted: the edited copy would turn up in the library.
+                if (editable && current != null && !current.isGif && !isPrivate(current) && (!current.isVideo || vm.canUpload)) {
                     IconButton(onClick = {
                         if (current.isVideo) vm.open(Route.Trim(list.key, pager.currentPage))
                         else vm.open(Route.Editor(list.key, pager.currentPage))
