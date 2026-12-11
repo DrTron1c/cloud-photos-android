@@ -258,12 +258,13 @@ internal fun PeriodsGrid(
     val wide = contentWidthDp() >= 600
     val newestTop = vm.settings.newestOnTop
     val jump = vm.pendingJump?.takeIf { it.first == jumpKey && !byYear }?.second
-    val startIndex = remember(periods, jump) {
-        if (jump != null) periods.indexOfFirst { jump in it.first..it.last }.coerceAtLeast(0)
-        else if (newestTop) 0 else (periods.size - 1).coerceAtLeast(0)
+    // Starts at the card holding the year picked in Years (that stays put once the jump is used up), or the newest.
+    val state = remember(byYear, periods.size) {
+        val start = jump?.let { j -> periods.indexOfFirst { j in it.first..it.last }.takeIf { it >= 0 } }
+            ?: if (newestTop) 0 else (periods.size - 1).coerceAtLeast(0)
+        LazyGridState(firstVisibleItemIndex = start)
     }
     LaunchedEffect(jump) { if (jump != null) vm.pendingJump = null }
-    val state = remember(byYear, periods.size, startIndex) { LazyGridState(firstVisibleItemIndex = startIndex) }
     val library = list
 
     Box(Modifier.fillMaxSize().background(p.background)) {
