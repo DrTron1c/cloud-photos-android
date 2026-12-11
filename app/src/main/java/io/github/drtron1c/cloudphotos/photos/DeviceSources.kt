@@ -98,13 +98,81 @@ object DeviceFolders {
     }
 }
 
-/** What the On This Device grid shows: "all", "photos", "videos" or "favourites". */
+/** What the On This Device Library shows (its Filter menu). */
 object DeviceFilter {
-    val OPTIONS = listOf("all" to "All Items", "photos" to "Photos", "videos" to "Videos", "favourites" to "Favourites")
-    fun keep(filter: String, isVideo: Boolean, isFavourite: Boolean): Boolean = when (filter) {
+    val OPTIONS = listOf(
+        "all" to "All Items", "favourites" to "Favourites", "photos" to "Photos", "videos" to "Videos",
+        "screenshots" to "Screenshots", "notincloud" to "Not in iCloud",
+    )
+    fun keep(filter: String, isVideo: Boolean, isFavourite: Boolean, isScreenshot: Boolean = false, inCloud: Boolean = false): Boolean = when (filter) {
         "photos" -> !isVideo
         "videos" -> isVideo
         "favourites" -> isFavourite
+        "screenshots" -> isScreenshot
+        "notincloud" -> !inCloud
+        else -> true
+    }
+}
+
+/**
+ * The collections On This Device sorts its photos and videos into, as iPhone's Collections does:
+ * media types (worked out from each file's type, folder, name and shape) and utilities.
+ */
+object DeviceKinds {
+    val MEDIA_TYPES = listOf(
+        "videos" to "Videos", "screenshots" to "Screenshots", "screenrecordings" to "Screen Recordings",
+        "animated" to "Animated", "raw" to "RAW", "panoramas" to "Panoramas",
+    )
+    val UTILITIES = listOf("recent" to "Recently Added", "notincloud" to "Not in iCloud", "incloud" to "In iCloud")
+
+    /** Icon names (as the app's other collections use them). */
+    fun icon(kind: String): String = when (kind) {
+        "favourites" -> "favorite"
+        "videos" -> "video"
+        "screenshots" -> "screenshot"
+        "screenrecordings" -> "type:screenrec"
+        "animated" -> "type:animated"
+        "raw" -> "type:raw"
+        "panoramas" -> "panorama"
+        "recent" -> "saved"
+        "notincloud" -> "notincloud"
+        "incloud" -> "incloud"
+        else -> "device"
+    }
+
+    fun title(kind: String): String =
+        (MEDIA_TYPES + UTILITIES).firstOrNull { it.first == kind }?.second ?: if (kind == "favourites") "Favourites" else kind
+
+    fun isScreenshot(path: String, name: String, isVideo: Boolean): Boolean =
+        !isVideo && (path.contains("screenshot", ignoreCase = true) || name.startsWith("screenshot", ignoreCase = true))
+
+    fun isScreenRecording(path: String, name: String, isVideo: Boolean): Boolean {
+        if (!isVideo) return false
+        val p = path.lowercase().replace(" ", "").replace("_", "").replace("-", "")
+        val n = name.lowercase().replace(" ", "").replace("_", "").replace("-", "")
+        return p.contains("screenrecord") || n.contains("screenrecord") || n.startsWith("screen")
+    }
+
+    fun isAnimated(mime: String, name: String): Boolean = mime.contains("gif", ignoreCase = true) || name.endsWith(".gif", ignoreCase = true)
+
+    fun isRaw(mime: String, name: String): Boolean =
+        mime.contains("dng", ignoreCase = true) || mime.contains("raw", ignoreCase = true) || name.endsWith(".dng", ignoreCase = true)
+
+    /** Much wider than tall (as a panorama is). */
+    fun isPanorama(isVideo: Boolean, w: Int, h: Int): Boolean = !isVideo && w > 0 && h > 0 && w.toFloat() / h >= 2.2f
+
+    fun matches(
+        kind: String, path: String, name: String, mime: String, isVideo: Boolean, w: Int, h: Int, favourite: Boolean, inCloud: Boolean,
+    ): Boolean = when (kind) {
+        "favourites" -> favourite
+        "videos" -> isVideo
+        "screenshots" -> isScreenshot(path, name, isVideo)
+        "screenrecordings" -> isScreenRecording(path, name, isVideo)
+        "animated" -> isAnimated(mime, name)
+        "raw" -> isRaw(mime, name)
+        "panoramas" -> isPanorama(isVideo, w, h)
+        "notincloud" -> !inCloud
+        "incloud" -> inCloud
         else -> true
     }
 }

@@ -1,5 +1,12 @@
 # Cloud Photos change log
 
+## Build 36 · On This Device looks and works like your iCloud library
+- **Years, Months and All** — On This Device now has the iCloud Library's switcher at the bottom. Years and Months show a card for each (tap one to go in); All shows everything, with the date of what's on screen at the top and the scrubber to fly through it.
+- **Sort and Filter** — the same ↑↓ button as the Library: Sort By Recently Added or Date Captured; Filter by All Items, Favourites, Photos, Videos, Screenshots or Not in iCloud; View Options › Screenshots and Aspect Ratio Grid.
+- **Collections for what's on this device** — tap Collections at the top of On This Device (or Device Collections in the sidebar). Recent Days; Albums with Recents, Favourites and every folder (Albums › shows them all, and Add Folder adds any folder); Media Types (Videos, Screenshots, Screen Recordings, Animated, RAW, Panoramas — the ones you have); and Utilities (Recently Added, Not in iCloud, In iCloud, Recently Deleted). Fold any section away, and pick a Large, Small or Mixed grid. It's all worked out on this device.
+- **The Photos icon has tabs** — the home-screen Photos window now has a Library | Collections tab bar, like the app's. Ctrl+1 and Ctrl+2 switch between them.
+- **Recently Deleted on this device asks first** — like iCloud's, it asks for your fingerprint or PIN before opening while Settings › Lock Hidden & Recently Deleted is on.
+
 ## Build 35 · On This Device, and a Photos icon for your home screen
 - **On This Device** — a new tab (and sidebar item) with the photos and videos on this device, in the same grid and viewer as your library: pinch, select, swipe, zoom, play, Live Text and Info. They're read on this device only.
 - **Your folders** — the folder button at the top shows All Folders or one folder. ••• › Folders, Sync & Shortcut (or Settings › On This Device) chooses which folders show: every one, or only the ones you tick — and Add Folder… adds any other folder (an SD card, a USB drive, even folders other galleries skip). Add as many as you like, and remove them again.

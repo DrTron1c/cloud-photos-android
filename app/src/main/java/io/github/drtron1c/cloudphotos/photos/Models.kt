@@ -345,6 +345,12 @@ data class AlbumSpec(
     /** This device's bin (Android keeps things there for 30 days). */
     val isDeviceBin get() = kind == AlbumKind.Device && key == DEVICE_BIN_KEY
 
+    /** A collection of this device's photos (Favourites, Videos, Screenshots… — see DeviceKinds), if this is one. */
+    val deviceKind: String? get() = if (kind == AlbumKind.Device && key.startsWith(DEVICE_KIND_PREFIX)) key.removePrefix(DEVICE_KIND_PREFIX) else null
+
+    /** One day of this device's photos (yyyy-mm-dd, for Recent Days), if this is one. */
+    val deviceDay: String? get() = if (kind == AlbumKind.Device && key.startsWith(DEVICE_DAY_PREFIX)) key.removePrefix(DEVICE_DAY_PREFIX) else null
+
     fun toJson(): JSONObject = JSONObject().put("k", key).put("t", title).put("kind", kind.name)
         .put("o", objType).put("l", listType).putOpt("f", filterJson).put("i", icon)
 
@@ -429,6 +435,16 @@ data class AlbumSpec(
 
         /** This device's bin: things deleted from On This Device, kept by Android for 30 days. */
         val DEVICE_BIN = AlbumSpec(DEVICE_BIN_KEY, "Recently Deleted", AlbumKind.Device, "", "", icon = "deleted")
+
+        const val DEVICE_KIND_PREFIX = "device:kind:"
+        const val DEVICE_DAY_PREFIX = "device:day:"
+
+        /** One of the device's collections ([kind] as in DeviceKinds: "all" is Recents). */
+        fun deviceKind(kind: String, title: String, icon: String) =
+            AlbumSpec(DEVICE_KIND_PREFIX + kind, title, AlbumKind.Device, "", "", icon = icon)
+
+        /** The photos taken on one day ([day] = yyyy-mm-dd) on this device. */
+        fun deviceDay(day: String, title: String) = AlbumSpec(DEVICE_DAY_PREFIX + day, title, AlbumKind.Device, "", "", icon = "days")
     }
 }
 

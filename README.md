@@ -27,10 +27,12 @@ device (Android 11 or newer) and open it. New builds install straight over the o
 - **Actions** — favourite, delete (to Recently Deleted), recover, hide / unhide, share,
   save to the device gallery (Pictures/Movies › Cloud Photos), upload from the device, multi-select.
 - **On This Device** — a tab with the photos and videos on the device itself: every folder, the
-  folders you choose, or any folder you add (SD card, USB drive). Upload chosen items to iCloud, or
-  turn on Sync This Device to iCloud (off by default). Read on the device only.
-- **"Photos" home-screen icon** — opens straight onto the photos on the device in its own window,
-  with your own name and picture and an optional fingerprint / PIN lock.
+  folders you choose, or any folder you add (SD card, USB drive). Laid out like the iCloud Library
+  (Years / Months / All, Sort and Filter) with its own Collections (Recent Days, folders as albums,
+  Media Types, Utilities). Upload chosen items to iCloud, or turn on Sync This Device to iCloud (off
+  by default). Read on the device only.
+- **"Photos" home-screen icon** — opens straight onto the photos on the device in its own window
+  (Library and Collections tabs), with your own name and picture and an optional fingerprint / PIN lock.
 - **Optional app lock.**
 
 ## Building

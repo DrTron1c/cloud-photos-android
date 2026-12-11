@@ -80,5 +80,37 @@ class DeviceSourcesTest {
         assertTrue(DeviceFilter.keep("videos", isVideo = true, isFavourite = false))
         assertFalse(DeviceFilter.keep("favourites", isVideo = false, isFavourite = false))
         assertTrue(DeviceFilter.keep("favourites", isVideo = true, isFavourite = true))
+        assertTrue(DeviceFilter.keep("screenshots", isVideo = false, isFavourite = false, isScreenshot = true))
+        assertFalse(DeviceFilter.keep("screenshots", isVideo = false, isFavourite = false, isScreenshot = false))
+        assertTrue(DeviceFilter.keep("notincloud", isVideo = false, isFavourite = false, inCloud = false))
+        assertFalse(DeviceFilter.keep("notincloud", isVideo = false, isFavourite = false, inCloud = true))
+    }
+
+    @Test
+    fun sortsIntoMediaTypes() {
+        // Screenshots and screen recordings, wherever the phone's maker keeps them.
+        assertTrue(DeviceKinds.isScreenshot("DCIM/Screenshots/Screenshot_2026-01-01.jpg", "Screenshot_2026-01-01.jpg", false))
+        assertTrue(DeviceKinds.isScreenshot("Pictures/Screenshots/a.png", "a.png", false))
+        assertFalse(DeviceKinds.isScreenshot("DCIM/Camera/IMG_1.jpg", "IMG_1.jpg", false))
+        assertFalse(DeviceKinds.isScreenshot("DCIM/Screenshots/clip.mp4", "clip.mp4", true))
+        assertTrue(DeviceKinds.isScreenRecording("DCIM/ScreenRecorder/Screenrecorder-1.mp4", "Screenrecorder-1.mp4", true))
+        assertTrue(DeviceKinds.isScreenRecording("Movies/Screen recordings/a.mp4", "a.mp4", true))
+        assertFalse(DeviceKinds.isScreenRecording("DCIM/Camera/VID_1.mp4", "VID_1.mp4", true))
+        assertFalse(DeviceKinds.isScreenRecording("DCIM/ScreenRecorder/still.jpg", "still.jpg", false))
+        assertTrue(DeviceKinds.isAnimated("image/gif", "a.gif"))
+        assertTrue(DeviceKinds.isRaw("image/x-adobe-dng", "a.dng"))
+        assertFalse(DeviceKinds.isRaw("image/jpeg", "a.jpg"))
+        assertTrue(DeviceKinds.isPanorama(false, 8000, 2000))
+        assertFalse(DeviceKinds.isPanorama(false, 4000, 3000))
+        assertFalse(DeviceKinds.isPanorama(true, 8000, 2000))
+        assertFalse(DeviceKinds.isPanorama(false, 0, 0))
+        assertTrue(DeviceKinds.matches("favourites", "p", "a.jpg", "image/jpeg", false, 1, 1, favourite = true, inCloud = false))
+        assertTrue(DeviceKinds.matches("incloud", "p", "a.jpg", "image/jpeg", false, 1, 1, favourite = false, inCloud = true))
+        assertFalse(DeviceKinds.matches("notincloud", "p", "a.jpg", "image/jpeg", false, 1, 1, favourite = false, inCloud = true))
+        // Every collection has a name and an icon.
+        for ((k, t) in DeviceKinds.MEDIA_TYPES + DeviceKinds.UTILITIES) {
+            assertEquals(t, DeviceKinds.title(k))
+            assertTrue(DeviceKinds.icon(k) != "device")
+        }
     }
 }

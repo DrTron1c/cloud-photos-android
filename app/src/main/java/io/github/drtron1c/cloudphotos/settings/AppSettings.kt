@@ -96,6 +96,10 @@ object Keys {
     const val DEVICE_SOURCES = "device_sources"
     const val DEVICE_FOLDER = "device_folder"
     const val DEVICE_FILTER = "device_filter"
+    const val DEVICE_VIEW = "device_view"
+    const val DEVICE_SORT = "device_sort"
+    const val DEVICE_SCREENSHOTS = "device_screenshots"
+    const val DEVICE_COLLAPSED = "device_collapsed"
     const val SYNC_TREES_SINCE = "sync_trees_since"
     const val PHOTOS_LOCK = "photos_shortcut_lock"
     const val PHOTOS_SHORTCUT_NAME = "photos_shortcut_name"
@@ -300,8 +304,16 @@ class AppSettings(private val prefs: SharedPreferences) {
     var deviceSources by str(Keys.DEVICE_SOURCES, "")
     /** On This Device: the folder shown ("" = all of them). */
     var deviceFolder by str(Keys.DEVICE_FOLDER, "")
-    /** On This Device: "all", "photos", "videos" or "favourites". */
+    /** On This Device: the Library's filter ("all", or one of DeviceFilter.OPTIONS). */
     var deviceFilter by str(Keys.DEVICE_FILTER, "all")
+    /** On This Device: Years, Months or All (as the iCloud Library). */
+    var deviceView by str(Keys.DEVICE_VIEW, "all")
+    /** On This Device: Sort By "captured" (Date Captured) or "added" (Recently Added). */
+    var deviceSort by str(Keys.DEVICE_SORT, "captured")
+    /** On This Device: View Options › Screenshots (shown in the Library). */
+    var deviceScreenshots by bool(Keys.DEVICE_SCREENSHOTS, true)
+    /** On This Device: the Collections sections folded away. */
+    var deviceCollapsed by str(Keys.DEVICE_COLLAPSED, "")
     /** The "Photos" home-screen shortcut asks for your fingerprint (or PIN) every time it opens. */
     var photosLock by bool(Keys.PHOTOS_LOCK, false)
     /** The home-screen shortcut's name. */

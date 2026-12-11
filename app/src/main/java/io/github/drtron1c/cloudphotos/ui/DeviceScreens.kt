@@ -35,6 +35,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -113,8 +117,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * On This Device: the photos and videos on this device — every folder, or the ones you chose —
- * in the same grid and viewer as your iCloud library. Read here, never sent anywhere unless you
- * upload them (or turn on Sync This Device to iCloud, which is off until you do).
+ * laid out as the iCloud Library (Years, Months and All, Sort and Filter), with its own Collections.
+ * Read here, never sent anywhere unless you upload them (or turn on Sync This Device to iCloud,
+ * which is off until you do).
  */
 @Composable
 fun DeviceTab(vm: MainViewModel) {
@@ -131,35 +136,82 @@ fun DeviceTab(vm: MainViewModel) {
         DeviceAccessPrompt(vm, ask)
         return
     }
-    val spec = vm.deviceSpec()
-    val list = remember(spec.key, vm.settings.newestOnTop) { vm.list(spec) }
-    val title = when {
-        spec.key != AlbumSpec.DEVICE_KEY -> spec.title
-        vm.deviceOnly -> vm.settings.photosShortcutName.trim().ifEmpty { "Photos" }
-        else -> "On This Device"
+    val s = vm.settings
+    val list = remember(s.newestOnTop) { vm.list(vm.deviceSpec()) }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val view = s.deviceView.takeIf { it == "years" || it == "months" } ?: "all"
+    GlassHost(Modifier.fillMaxSize(), content = {
+        when {
+            list.count == 0 -> DeviceEmpty(vm, ask)
+            view == "all" -> DeviceAllView(vm, list, ask)
+            else -> DevicePeriodsView(vm, list, byYear = view == "years", ask)
+        }
+    }) {
+        // Years · Months · All, floating over the bottom (as the iCloud Library's).
+        if (!vm.librarySelecting && list.count != 0) {
+            ViewSwitcher(
+                selected = view,
+                onSelect = { s.deviceView = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = navBottom + (if (LocalNoTabBar.current) 0.dp else TAB_BAR_HEIGHT.dp) + if (LocalGlassEnabled.current) 22.dp else 10.dp),
+            )
+        }
     }
-    val bottom = if (LocalNoTabBar.current) 0.dp else TAB_BAR_HEIGHT.dp
-    if (list.count == 0) {
-        DeviceEmpty(vm, title, ask)
-        return
-    }
+}
+
+/** All: every photo and video, the date of what's on screen at the top and the scrubber at the side. */
+@Composable
+private fun DeviceAllView(vm: MainViewModel, list: MediaList, ask: () -> Unit) {
+    // A month picked in Months opens here, at that month.
+    val jump = vm.pendingJump?.takeIf { it.first == "device-all" }?.second
+    LaunchedEffect(vm.pendingJump) { if (vm.pendingJump?.first == "device-all") vm.pendingJump = null }
     PhotoGrid(
         vm = vm,
         list = list,
-        isRoot = false,
+        isRoot = true,
         onBack = null,
-        title = title,
-        extraBottom = bottom,
+        title = deviceTitle(vm),
+        jumpTo = jump,
+        extraBottom = 56.dp,
         keyLevel = 0,
         onSelectingChanged = { vm.librarySelecting = it },
-        headerActions = { DeviceHeaderActions(vm, ask, onDark = true) },
+        headerActions = { DeviceLibraryActions(vm, ask, onDark = true) },
     )
 }
 
-/** No photos here (or none match): the title and buttons stay, so you can change folder or filter. */
+/** Years and Months: a card for each, by when they were taken (tap one to go in). */
 @Composable
-private fun DeviceEmpty(vm: MainViewModel, title: String, ask: () -> Unit) {
+private fun DevicePeriodsView(vm: MainViewModel, list: MediaList, byYear: Boolean, ask: () -> Unit) {
     val p = LocalPalette.current
+    if (list.count < 0) {
+        Box(Modifier.fillMaxSize().background(p.background), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
+        }
+        return
+    }
+    val newestTop = vm.settings.newestOnTop
+    val periods by remember(list, byYear, newestTop) {
+        androidx.compose.runtime.derivedStateOf { periodsOf((0 until list.count.coerceAtLeast(0)).map { list[it] }, byYear, newestTop) }
+    }
+    PeriodsGrid(vm, list, periods, byYear, jumpKey = "device-months", headerActions = { DeviceLibraryActions(vm, ask, onDark = false) }) { period ->
+        if (byYear) {
+            vm.pendingJump = "device-months" to period.first
+            vm.settings.deviceView = "months"
+        } else {
+            vm.pendingJump = "device-all" to period.first
+            vm.settings.deviceView = "all"
+        }
+    }
+}
+
+private fun deviceTitle(vm: MainViewModel): String =
+    if (vm.deviceOnly) vm.settings.photosShortcutName.trim().ifEmpty { "Photos" } else "On This Device"
+
+/** No photos here (or none match): the title and buttons stay, so you can change the filter. */
+@Composable
+private fun DeviceEmpty(vm: MainViewModel, ask: () -> Unit) {
+    val p = LocalPalette.current
+    val s = vm.settings
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxSize().background(p.background)) {
         Column(
@@ -170,33 +222,35 @@ private fun DeviceEmpty(vm: MainViewModel, title: String, ask: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             Text("No Photos or Videos", color = p.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
-            val filter = vm.settings.deviceFilter
+            val filter = s.deviceFilter
+            val filtered = filter != "all" || !s.deviceScreenshots
             Text(
                 when {
                     filter != "all" -> "Nothing here matches “${DeviceFilter.OPTIONS.firstOrNull { it.first == filter }?.second ?: filter}”."
-                    vm.settings.deviceFolder.isNotEmpty() -> "This folder is empty."
+                    !s.deviceScreenshots -> "Screenshots are hidden (Sort and Filter › View Options)."
                     else -> "Photos and videos on this device will appear here."
                 },
                 color = p.secondaryLabel,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(16.dp))
-            if (filter != "all") TextButton(onClick = { vm.setDeviceFilter("all") }) { Text("Show All Items") }
-            else TextButton(onClick = { vm.refreshDevice() }) { Text("Refresh") }
+            if (filtered) {
+                TextButton(onClick = { vm.setDeviceScreenshots(true); vm.setDeviceFilter("all") }) { Text("Show All Items") }
+            } else TextButton(onClick = { vm.refreshDevice() }) { Text("Refresh") }
         }
         Row(
             Modifier.fillMaxWidth().padding(top = top + 8.dp, start = 18.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, color = p.label, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            DeviceHeaderActions(vm, ask, onDark = false)
+            Text(deviceTitle(vm), color = p.label, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            DeviceLibraryActions(vm, ask, onDark = false)
         }
     }
 }
 
 /** Asked once: may Cloud Photos see the photos and videos on this device? */
 @Composable
-private fun DeviceAccessPrompt(vm: MainViewModel, ask: () -> Unit) {
+internal fun DeviceAccessPrompt(vm: MainViewModel, ask: () -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
     Box(Modifier.fillMaxSize().background(p.background), contentAlignment = Alignment.Center) {
@@ -224,66 +278,56 @@ private fun DeviceAccessPrompt(vm: MainViewModel, ask: () -> Unit) {
     }
 }
 
-/** The folder menu and the ••• menu at the top right. */
+/**
+ * The Library's buttons at the top right: Sort and Filter (as iCloud's), Collections (in the
+ * Photos window it's a tab instead) and •••.
+ */
 @Composable
-private fun RowScope.DeviceHeaderActions(vm: MainViewModel, ask: () -> Unit, onDark: Boolean) {
-    val context = LocalContext.current
-    val activity = context.findActivity() as? FragmentActivity
-    val s = vm.settings
-    var folders by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
-    var syncAsk by remember { mutableStateOf(false) }
-    Box {
-        val folder = vm.deviceFolders.firstOrNull { it.key == s.deviceFolder }
-        Pill(text = folder?.name ?: "All Folders", icon = Icons.Outlined.Folder, onDark = onDark, onClick = { folders = true })
-        IosMenu(expanded = folders, onDismiss = { folders = false }) {
-            IosMenuItem("All Folders", Icons.Outlined.PhotoLibrary, checked = s.deviceFolder.isEmpty()) { folders = false; vm.showDeviceFolder("") }
-            if (vm.deviceFolders.isNotEmpty()) IosMenuGap()
-            for (f in vm.deviceFolders) {
-                IosMenuItem("${f.name}  ·  ${f.count}", Icons.Outlined.Folder, checked = f.key == s.deviceFolder) { folders = false; vm.showDeviceFolder(f.key) }
-            }
-            IosMenuGap()
-            IosMenuItem("Choose Folders…", Icons.Outlined.Tune) { folders = false; vm.open(Route.DeviceSettings) }
-        }
-    }
+private fun RowScope.DeviceLibraryActions(vm: MainViewModel, ask: () -> Unit, onDark: Boolean) {
+    DeviceSortFilterPill(vm, onDark)
     Spacer(Modifier.width(8.dp))
+    if (!vm.deviceOnly) {
+        val narrow = contentWidthDp() < 600
+        Pill(
+            text = if (narrow) null else "Collections",
+            icon = Icons.Filled.Collections,
+            onDark = onDark,
+            modifier = Modifier.semantics { contentDescription = "Collections on This Device" },
+            onClick = { vm.openDeviceCollections() },
+        )
+        Spacer(Modifier.width(8.dp))
+    }
+    DeviceMorePill(vm, ask, onDark)
+}
+
+/** Sort By, Filter and View Options in one menu (the ↑↓ button), as the iCloud Library's. */
+@Composable
+private fun DeviceSortFilterPill(vm: MainViewModel, onDark: Boolean) {
+    val s = vm.settings
+    var open by remember { mutableStateOf(false) }
     Box {
-        Pill(icon = Icons.Filled.MoreHoriz, onDark = onDark, onClick = { more = true })
-        IosMenu(expanded = more, onDismiss = { more = false }) {
-            IosMenuHeader("Show")
+        Pill(
+            icon = Icons.Outlined.FilterList,
+            onDark = onDark,
+            modifier = Modifier.semantics { contentDescription = "Sort and Filter" },
+            onClick = { open = true },
+        )
+        IosMenu(expanded = open, onDismiss = { open = false }) {
+            IosMenuHeader("Sort By")
+            for ((key, title) in listOf("added" to "Recently Added", "captured" to "Date Captured")) {
+                IosMenuItem(title, checked = s.deviceSort == key) { open = false; vm.setDeviceSort(key) }
+            }
+            IosMenuGap()
+            IosMenuHeader("Filter")
             for ((key, label) in DeviceFilter.OPTIONS) {
-                IosMenuItem(label, checked = s.deviceFilter == key) { more = false; vm.setDeviceFilter(key) }
+                IosMenuItem(label, checked = s.deviceFilter == key) { open = false; vm.setDeviceFilter(key) }
             }
             IosMenuGap()
-            IosMenuItem("Recently Deleted", Icons.Outlined.Delete) { more = false; vm.openAlbum(AlbumSpec.DEVICE_BIN) }
-            IosMenuItem("Sync to iCloud", Icons.Outlined.Sync, checked = s.autoUpload) {
-                more = false
-                when {
-                    s.autoUpload -> vm.deviceGuard(activity) { vm.setDeviceSync(false) }
-                    !vm.signedIn -> vm.toast("Sign in to Cloud Photos first, then turn on Sync")
-                    vm.deviceAccess != DeviceMedia.Access.Full -> { vm.toast("Allow access to all photos and videos to sync them"); ask() }
-                    else -> vm.deviceGuard(activity) { syncAsk = true }
-                }
-            }
-            if (vm.deviceAccess == DeviceMedia.Access.Partial) {
-                IosMenuGap()
-                IosMenuHeader("Cloud Photos sees only the photos you picked")
-                IosMenuItem("Change Access…", Icons.Outlined.Image) { more = false; ask() }
-            }
-            IosMenuGap()
-            IosMenuItem("Folders, Sync & Shortcut…", Icons.Outlined.Settings) { more = false; vm.open(Route.DeviceSettings) }
-            if (!vm.deviceOnly) {
-                IosMenuItem("Add Photos to Home Screen", Icons.Outlined.AddToHomeScreen) { more = false; vm.pinPhotosShortcut() }
-            } else {
-                IosMenuItem("Open ${s.appName}", Icons.Outlined.OpenInNew) {
-                    more = false
-                    context.startActivity(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }
-            IosMenuItem("Refresh", Icons.Outlined.Refresh) { more = false; vm.refreshDevice() }
+            IosMenuHeader("View Options")
+            IosMenuItem("Screenshots", checked = s.deviceScreenshots) { open = false; vm.setDeviceScreenshots(!s.deviceScreenshots) }
+            IosMenuItem("Aspect Ratio Grid", checked = s.aspectGrid) { open = false; s.aspectGrid = !s.aspectGrid }
         }
     }
-    if (syncAsk) DeviceSyncDialog(vm) { syncAsk = false }
 }
 
 /** Turning on Sync This Device to iCloud: just new photos from now on, or everything already here too. */

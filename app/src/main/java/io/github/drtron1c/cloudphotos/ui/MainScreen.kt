@@ -181,10 +181,11 @@ fun MainScreen(vm: MainViewModel) {
         backDrag.target = null
     }
     BackHandler(enabled = !vm.deviceOnly && vm.stack.isEmpty() && vm.tab != Tab.Library) { vm.selectTab(Tab.Library) }
+    BackHandler(enabled = vm.deviceOnly && vm.stack.isEmpty() && vm.deviceWindowTab != Tab.Library) { vm.deviceWindowTab = Tab.Library }
 
     BoxWithConstraints(Modifier.fillMaxSize().then(if (vm.deviceOnly) Modifier else Modifier.dropToUpload(vm))) {
         // Big screens (tablets, landscape foldables): a sidebar like iPad, and photos open next to the grid.
-        // (The "Photos" shortcut is just the photos on this device: no sidebar or tabs.)
+        // (The "Photos" shortcut is just the photos on this device: no sidebar, and its own Library | Collections tabs.)
         val wide = !vm.deviceOnly && maxWidth >= 800.dp && s.sidebar
         val firstFull = vm.stack.indexOfFirst { it.fullScreen }
         val split = wide && s.splitViewer && maxWidth >= 900.dp && firstFull >= 0 && vm.stack[firstFull] is Route.Viewer
@@ -193,7 +194,7 @@ fun MainScreen(vm: MainViewModel) {
         val viewerW = if (split) maxWidth * 0.58f else 0.dp
         val contentW = maxWidth - sidebarW - viewerW
         val inContent = if (firstFull < 0) vm.stack.size else firstFull
-        val noTabBar = wide || split || vm.deviceOnly
+        val noTabBar = wide || split
 
         // Everything is the backdrop for the banners' glass; the tabs are the tab bar's backdrop.
         GlassHost(Modifier.fillMaxSize().background(p.background), content = {
@@ -210,7 +211,15 @@ fun MainScreen(vm: MainViewModel) {
                             base = {
                                 GlassHost(Modifier.fillMaxSize(), content = {
                                     if (vm.deviceOnly) {
-                                        CompositionLocalProvider(LocalScreenStart provides remember { ScreenEntrance(System.nanoTime()) }) { DeviceTab(vm) }
+                                        // The "Photos" window: its Library and Collections, cross-fading as the app's tabs do.
+                                        Crossfade(targetState = vm.deviceWindowTab, animationSpec = tween(220, easing = Motion.IosEase), label = "deviceTab") { tab ->
+                                            val shownAt = remember(tab) { ScreenEntrance(System.nanoTime()) }
+                                            saveable.SaveableStateProvider("device-" + tab.name + vm.settings.newestOnTop) {
+                                                CompositionLocalProvider(LocalScreenStart provides shownAt) {
+                                                    if (tab == Tab.Albums) DeviceCollectionsScreen(vm, onBack = null) else DeviceTab(vm)
+                                                }
+                                            }
+                                        }
                                     } else
                                     // Switching tabs cross-fades.
                                     Crossfade(targetState = vm.tab, animationSpec = tween(220, easing = Motion.IosEase), label = "tab") { tab ->
@@ -227,7 +236,11 @@ fun MainScreen(vm: MainViewModel) {
                                         }
                                     }
                                 }) {
-                                    if (!noTabBar && !((vm.tab == Tab.Library || vm.tab == Tab.Device) && vm.librarySelecting)) {
+                                    if (vm.deviceOnly) {
+                                        if (vm.deviceAccess != io.github.drtron1c.cloudphotos.photos.DeviceMedia.Access.None &&
+                                            !(vm.deviceWindowTab == Tab.Library && vm.librarySelecting)
+                                        ) DeviceWindowTabBar(vm, navBottom, Modifier.align(Alignment.BottomCenter))
+                                    } else if (!noTabBar && !((vm.tab == Tab.Library || vm.tab == Tab.Device) && vm.librarySelecting)) {
                                         TabBar(vm, navBottom, Modifier.align(Alignment.BottomCenter))
                                     }
                                 }
@@ -412,6 +425,8 @@ private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean,
             Route.Trips -> TripsScreen(vm) { back() }
             Route.Import -> ImportScreen(vm) { back() }
             Route.DeviceSettings -> DeviceSettingsScreen(vm) { back() }
+            Route.DeviceCollections -> DeviceCollectionsScreen(vm) { back() }
+            Route.DeviceAlbums -> DeviceAlbumsScreen(vm) { back() }
         }
     }
     }
@@ -526,11 +541,6 @@ private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
     // Like iOS 26: Library, Collections (and On Device) share one floating bar; Search is its own round button beside it.
     val tabs = listOf(Tab.Library to Icons.Filled.PhotoLibrary, Tab.Albums to Icons.Filled.Collections, Tab.Device to Icons.Filled.PermMedia)
     val index = tabs.indexOfFirst { it.first == vm.tab }
-    // The selection capsule glides to the tab you pick, with a little overshoot (and fades while Search is open).
-    val slot by androidx.compose.animation.core.animateFloatAsState(
-        index.coerceAtLeast(0).toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 420f), label = "tab",
-    )
-    val shown by androidx.compose.animation.core.animateFloatAsState(if (index >= 0) 1f else 0f, tween(200), label = "tabSel")
     fun pick(tab: Tab) {
         if (vm.tab != tab && vm.settings.haptics) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
         vm.selectTab(tab)
@@ -540,31 +550,10 @@ private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     ) {
-        GlassSurface(Modifier.weight(1f, fill = false).widthIn(max = 420.dp).fillMaxWidth(), cornerRadius = null, elevation = 10.dp, interactive = true) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(TAB_BAR_HEIGHT.dp)
-                    .padding(horizontal = 5.dp)
-                    .drawBehind {
-                        val w = size.width / tabs.size
-                        val cw = w - 4.dp.toPx()
-                        val ch = size.height - 10.dp.toPx()
-                        val cx = w * (slot + 0.5f)
-                        drawRoundRect(
-                            (if (glass) p.accent.copy(alpha = 0.14f) else p.label.copy(alpha = 0.08f)).copy(alpha = (if (glass) 0.14f else 0.08f) * shown),
-                            topLeft = androidx.compose.ui.geometry.Offset(cx - cw / 2, (size.height - ch) / 2),
-                            size = androidx.compose.ui.geometry.Size(cw, ch),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(ch / 2),
-                        )
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for ((tab, icon) in tabs) {
-                    TabItem(icon, tabTitle(tab), labels, vm.tab == tab, Modifier.weight(1f)) { pick(tab) }
-                }
-            }
-        }
+        GlassTabs(
+            tabs.map { (tab, icon) -> icon to tabTitle(tab) }, index, labels,
+            Modifier.weight(1f, fill = false).widthIn(max = 420.dp).fillMaxWidth(),
+        ) { pick(tabs[it].first) }
         val searching = vm.tab == Tab.Search
         GlassSurface(Modifier.size(TAB_BAR_HEIGHT.dp), cornerRadius = null, elevation = 10.dp, interactive = true) {
             Box(
@@ -577,6 +566,65 @@ private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
                 val tint by androidx.compose.animation.animateColorAsState(if (searching) p.accent else p.label, tween(220), label = "searchTint")
                 Icon(Icons.Filled.Search, "Search", tint = tint, modifier = Modifier.size(26.dp))
             }
+        }
+    }
+}
+
+/**
+ * The floating glass bar of tabs (iOS 26's): [tabs] (icon, name), the one at [index] in a capsule
+ * that glides to the tab you pick, with a little overshoot (and fades when none is picked).
+ */
+@Composable
+private fun GlassTabs(tabs: List<Pair<ImageVector, String>>, index: Int, labels: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
+    val p = LocalPalette.current
+    val glass = LocalGlassEnabled.current
+    val slot by androidx.compose.animation.core.animateFloatAsState(
+        index.coerceAtLeast(0).toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 420f), label = "tab",
+    )
+    val shown by androidx.compose.animation.core.animateFloatAsState(if (index >= 0) 1f else 0f, tween(200), label = "tabSel")
+    GlassSurface(modifier, cornerRadius = null, elevation = 10.dp, interactive = true) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(TAB_BAR_HEIGHT.dp)
+                .padding(horizontal = 5.dp)
+                .drawBehind {
+                    val w = size.width / tabs.size
+                    val cw = w - 4.dp.toPx()
+                    val ch = size.height - 10.dp.toPx()
+                    val cx = w * (slot + 0.5f)
+                    drawRoundRect(
+                        (if (glass) p.accent.copy(alpha = 0.14f) else p.label.copy(alpha = 0.08f)).copy(alpha = (if (glass) 0.14f else 0.08f) * shown),
+                        topLeft = androidx.compose.ui.geometry.Offset(cx - cw / 2, (size.height - ch) / 2),
+                        size = androidx.compose.ui.geometry.Size(cw, ch),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(ch / 2),
+                    )
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEachIndexed { i, (icon, title) ->
+                TabItem(icon, title, labels, i == index, Modifier.weight(1f)) { onPick(i) }
+            }
+        }
+    }
+}
+
+/** The "Photos" window's tabs: Library and Collections of what's on this device (no Search, no iCloud). */
+@Composable
+private fun DeviceWindowTabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val tabs = listOf(Tab.Library to (Icons.Filled.PhotoLibrary to "Library"), Tab.Albums to (Icons.Filled.Collections to "Collections"))
+    Row(
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = navBottom + 10.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        GlassTabs(tabs.map { it.second }, tabs.indexOfFirst { it.first == vm.deviceWindowTab }, vm.settings.tabLabels, Modifier.widthIn(max = 300.dp).fillMaxWidth()) { i ->
+            val tab = tabs[i].first
+            if (vm.deviceWindowTab == tab) {
+                if (tab == Tab.Library) vm.scrollToNewest++
+            } else if (vm.settings.haptics) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            vm.stack.clear()
+            vm.deviceWindowTab = tab
         }
     }
 }

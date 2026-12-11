@@ -227,18 +227,44 @@ private fun PeriodsView(vm: MainViewModel, byYear: Boolean) {
         IndexProgress(vm, null)
         return
     }
+    PeriodsGrid(vm, vm.list(AlbumSpec.LIBRARY), periods, byYear, jumpKey = "months") { period ->
+        if (byYear) {
+            vm.pendingJump = "months" to period.first
+            vm.settings.libraryView = "months"
+        } else {
+            vm.pendingJump = "all" to period.first
+            vm.settings.libraryView = "all"
+        }
+    }
+}
+
+/**
+ * The Years or Months cards (the iCloud Library's and On This Device's): [periods] of [list],
+ * starting at the one holding the item in [vm.pendingJump] (keyed [jumpKey]) or at the newest.
+ */
+@Composable
+internal fun PeriodsGrid(
+    vm: MainViewModel,
+    list: MediaList,
+    periods: List<Period>,
+    byYear: Boolean,
+    jumpKey: String,
+    headerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    onOpen: (Period) -> Unit,
+) {
+    val p = LocalPalette.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val wide = contentWidthDp() >= 600
     val newestTop = vm.settings.newestOnTop
-    val jump = vm.pendingJump?.takeIf { it.first == "months" && !byYear }?.second
+    val jump = vm.pendingJump?.takeIf { it.first == jumpKey && !byYear }?.second
     val startIndex = remember(periods, jump) {
         if (jump != null) periods.indexOfFirst { jump in it.first..it.last }.coerceAtLeast(0)
         else if (newestTop) 0 else (periods.size - 1).coerceAtLeast(0)
     }
     LaunchedEffect(jump) { if (jump != null) vm.pendingJump = null }
     val state = remember(byYear, periods.size, startIndex) { LazyGridState(firstVisibleItemIndex = startIndex) }
-    val library = vm.list(AlbumSpec.LIBRARY)
+    val library = list
 
     Box(Modifier.fillMaxSize().background(p.background)) {
         LazyVerticalGrid(
@@ -249,16 +275,8 @@ private fun PeriodsView(vm: MainViewModel, byYear: Boolean) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            itemsIndexed(periods, key = { _, it -> it.key }) { _, period ->
-                PeriodCard(vm, library, period, byYear) {
-                    if (byYear) {
-                        vm.pendingJump = "months" to period.first
-                        vm.settings.libraryView = "months"
-                    } else {
-                        vm.pendingJump = "all" to period.first
-                        vm.settings.libraryView = "all"
-                    }
-                }
+            itemsIndexed(periods, key = { _, it -> it.key + ":" + it.first }) { _, period ->
+                PeriodCard(vm, library, period, byYear) { onOpen(period) }
             }
         }
         // The heading over a soft fade (iOS 26's scroll-edge effect), so cards passing under it don't hide it.
@@ -271,6 +289,7 @@ private fun PeriodsView(vm: MainViewModel, byYear: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (byYear) "Years" else "Months", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = p.label, modifier = Modifier.weight(1f))
+            headerActions()
         }
     }
 }
@@ -320,7 +339,7 @@ private fun PeriodCard(vm: MainViewModel, library: MediaList, period: Period, by
 }
 
 @Composable
-private fun ViewSwitcher(selected: String, onSelect: (String) -> Unit, modifier: Modifier) {
+internal fun ViewSwitcher(selected: String, onSelect: (String) -> Unit, modifier: Modifier) {
     val glass = LocalGlassEnabled.current
     val p = LocalPalette.current
     if (glass) {

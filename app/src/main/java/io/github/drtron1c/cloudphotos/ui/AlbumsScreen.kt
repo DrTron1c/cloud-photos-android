@@ -35,6 +35,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -165,6 +168,9 @@ fun iconFor(spec: AlbumSpec): ImageVector = when (spec.icon) {
     "type:animated" -> Icons.Outlined.Gif
     "type:raw" -> Icons.Outlined.Camera
     "type:screenrec" -> Icons.Outlined.ScreenshotMonitor
+    "notincloud" -> Icons.Outlined.CloudOff
+    "incloud" -> Icons.Outlined.CloudDone
+    "recents" -> Icons.Outlined.PhotoLibrary
     else -> Icons.Outlined.Image
 }
 
@@ -490,7 +496,7 @@ fun AlbumsTab(vm: MainViewModel) {
 }
 
 /** One button in Media Types or Utilities. */
-private class CollectionAction(val icon: ImageVector, val title: String, val pinKey: String? = null, val onClick: () -> Unit)
+internal class CollectionAction(val icon: ImageVector, val title: String, val pinKey: String? = null, val onClick: () -> Unit)
 
 /** The Utilities buttons, in iPhone's order. */
 private fun utilityButtons(vm: MainViewModel, activity: FragmentActivity?): List<CollectionAction> {
@@ -566,7 +572,7 @@ internal fun CollectionHeader(
 
 /** Media Types and Utilities: two rows of buttons that scroll sideways, as in iOS 26. */
 @Composable
-private fun CollectionButtonsRow(vm: MainViewModel, buttons: List<CollectionAction>, locked: Set<String> = emptySet()) {
+internal fun CollectionButtonsRow(vm: MainViewModel, buttons: List<CollectionAction>, locked: Set<String> = emptySet()) {
     val p = LocalPalette.current
     val rows = if (buttons.size > 3) 2 else 1
     LazyHorizontalGrid(

@@ -658,13 +658,31 @@ class ScreensOnDeviceTest {
                     sh("pm grant ${ctx.packageName} android.permission.READ_MEDIA_VIDEO")
                     ui { vm.checkDeviceAccess(); vm.refreshDevice() }
                     shot("device-tab", 4000)
-                    tapDesc("All Folders", w - (220 * d).toInt(), (60 * d).toInt())
-                    shot("device-folders", 1500)
+                    // Its Sort and Filter menu, then Years and Months (as the iCloud Library's).
+                    tapDesc("Sort and Filter", w - (150 * d).toInt(), (60 * d).toInt())
+                    shot("device-sort-filter", 1500)
                     sh("input keyevent 4")
                     Thread.sleep(800)
+                    ui { s.deviceView = "months" }
+                    shot("device-months", 3000)
+                    ui { s.deviceView = "years" }
+                    shot("device-years", 3000)
+                    ui { s.deviceView = "all" }
+                    Thread.sleep(1500)
                     ui { vm.open(Route.Viewer(vm.list(vm.deviceSpec()).key, 0)) }
                     shot("device-viewer", 3500)
-                    ui { vm.back(); vm.open(Route.DeviceSettings) }
+                    // Its Collections, opened from the tab's Collections button.
+                    ui { vm.back() }
+                    Thread.sleep(1200)
+                    tapDesc("Collections on This Device", w - (100 * d).toInt(), (60 * d).toInt())
+                    shot("device-collections", 3000)
+                    swipeUp()
+                    shot("device-collections-lower", 1500)
+                    ui { vm.open(Route.DeviceAlbums) }
+                    shot("device-albums", 2500)
+                    ui { vm.back(); vm.openAlbum(vm.deviceKindSpec("recent")) }
+                    shot("device-recently-added", 2500)
+                    ui { vm.stack.clear(); vm.open(Route.DeviceSettings) }
                     shot("device-settings", 2500)
                     swipeUp()
                     shot("device-settings-lower", 1500)
@@ -672,16 +690,23 @@ class ScreensOnDeviceTest {
                     shot("device-settings-bottom", 1500)
                     ui { vm.back() }
                     Thread.sleep(800)
-                    // The "Photos" home-screen shortcut's window: just what's on this device.
+                    // The "Photos" home-screen shortcut's window: just what's on this device, with its
+                    // own Library and Collections tabs.
+                    var photos: MainViewModel? = null
                     ui { activity ->
-                        val photos = MainViewModel(app, deviceOnly = true)
+                        val window = MainViewModel(app, deviceOnly = true)
+                        photos = window
                         activity.setContent {
                             CloudPhotosTheme(themeMode = s.themeMode, accentIndex = s.accent) {
-                                CompositionLocalProvider(LocalGlassEnabled provides (s.liquidGlass && glassSupported())) { AppRoot(photos) }
+                                CompositionLocalProvider(LocalGlassEnabled provides (s.liquidGlass && glassSupported())) { AppRoot(window) }
                             }
                         }
                     }
                     shot("photos-shortcut", 4000)
+                    ui { photos?.deviceWindowTab = Tab.Albums }
+                    shot("photos-shortcut-collections", 3000)
+                    ui { photos?.deviceWindowTab = Tab.Library }
+                    Thread.sleep(500)
                 } finally {
                     DeviceTestMedia.remove(ctx, made)
                     // Back to the app as it was, for the dark-mode shots.

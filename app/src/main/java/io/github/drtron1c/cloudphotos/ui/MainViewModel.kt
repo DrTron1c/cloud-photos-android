@@ -111,6 +111,10 @@ sealed interface Route {
     data object Import : Route
     /** On This Device's folders, syncing to iCloud and the "Photos" home-screen shortcut. */
     data object DeviceSettings : Route
+    /** On This Device's Collections (Recent Days, Albums, Media Types, Utilities), as iCloud's. */
+    data object DeviceCollections : Route
+    /** Every folder on this device, as albums (Collections › Albums ›). */
+    data object DeviceAlbums : Route
     data class Trim(val key: String, val index: Int) : Route
 
     /** Covers the whole window (photo viewer, slideshow, editor…), even next to a sidebar. */
@@ -290,6 +294,11 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
         private set
     /** Device items already in iCloud: uploaded from here, or saved from iCloud by this app. */
     var deviceUploaded by mutableStateOf<Set<String>>(emptySet())
+    /** What On This Device's Collections show (counts, covers, Recent Days), from the last read of the device. */
+    var deviceSummary by mutableStateOf(io.github.drtron1c.cloudphotos.photos.DeviceSummary.EMPTY)
+        private set
+    /** The "Photos" window's tab: Library or Collections (Tab.Library / Tab.Albums). */
+    var deviceWindowTab by mutableStateOf(Tab.Library)
     var deviceRequest by mutableStateOf<DeviceRequest?>(null)
     /** The "Photos" shortcut, with the app locked: iCloud actions there ask for the app's unlock first. */
     private var deviceGuardPassed = false
@@ -1525,6 +1534,8 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
             // The "Photos" shortcut: only what's on this device — no way into the iCloud library or Settings.
             return when {
                 (e.ctrl && code == android.view.KeyEvent.KEYCODE_R) || code == android.view.KeyEvent.KEYCODE_F5 -> { refreshDevice(); true }
+                e.ctrl && code == android.view.KeyEvent.KEYCODE_1 -> { stack.clear(); deviceWindowTab = Tab.Library; true }
+                e.ctrl && code == android.view.KeyEvent.KEYCODE_2 -> { stack.clear(); deviceWindowTab = Tab.Albums; true }
                 code == android.view.KeyEvent.KEYCODE_ESCAPE || (e.isAltPressed && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -> back()
                 else -> false
             }
@@ -1571,7 +1582,7 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
     }
 
     fun selectTab(t: Tab) {
-        if (t == tab && t == Tab.Library) scrollToNewest++
+        if (t == tab && (t == Tab.Library || t == Tab.Device)) scrollToNewest++
         tab = t
     }
 
@@ -4144,24 +4155,41 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
 
     // ---------------- On This Device ----------------
 
-    /** The list On This Device shows now: everything, or the folder picked in its folder menu. */
-    fun deviceSpec(): AlbumSpec {
-        val folder = settings.deviceFolder
-        if (folder.isEmpty()) return AlbumSpec.DEVICE
-        val f = deviceFolders.firstOrNull { it.key == folder }
-        return AlbumSpec.deviceFolder(folder, f?.name ?: io.github.drtron1c.cloudphotos.photos.DeviceFolders.name(folder))
-    }
+    /** The list On This Device's Library shows (everything in the folders it shows; folders are in its Collections). */
+    fun deviceSpec(): AlbumSpec = AlbumSpec.DEVICE
 
     fun deviceFolderSpec(f: io.github.drtron1c.cloudphotos.photos.DeviceFolder) = AlbumSpec.deviceFolder(f.key, f.name)
 
-    /** Shows one folder ("" = all of them). */
-    fun showDeviceFolder(key: String) {
-        settings.deviceFolder = key
+    /** One of the device's collections ("all" = Recents, "favourites", a media type or a utility). */
+    fun deviceKindSpec(kind: String): AlbumSpec = when (kind) {
+        "all" -> AlbumSpec.deviceKind("all", "Recents", "recents")
+        "favourites" -> AlbumSpec.deviceKind("favourites", "Favourites", "favorite")
+        else -> AlbumSpec.deviceKind(kind, io.github.drtron1c.cloudphotos.photos.DeviceKinds.title(kind), io.github.drtron1c.cloudphotos.photos.DeviceKinds.icon(kind))
+    }
+
+    fun deviceDaySpec(day: java.time.LocalDate): AlbumSpec = AlbumSpec.deviceDay(day.toString(), dayTitle(day))
+
+    fun openDeviceCollections() {
+        if (deviceOnly) { stack.clear(); deviceWindowTab = Tab.Albums } else open(Route.DeviceCollections)
     }
 
     fun setDeviceFilter(filter: String) {
         if (settings.deviceFilter == filter) return
         settings.deviceFilter = filter
+        refreshDevice(rescan = false)
+    }
+
+    /** Sort By: "captured" (Date Captured) or "added" (Recently Added). */
+    fun setDeviceSort(sort: String) {
+        if (settings.deviceSort == sort) return
+        settings.deviceSort = sort
+        refreshDevice(rescan = false)
+    }
+
+    /** View Options › Screenshots. */
+    fun setDeviceScreenshots(on: Boolean) {
+        if (settings.deviceScreenshots == on) return
+        settings.deviceScreenshots = on
         refreshDevice(rescan = false)
     }
 
@@ -4173,18 +4201,36 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
         } else {
             val all = scanDevice()
             val folder = spec.filterJson
-            val filter = settings.deviceFilter
+            val kind = spec.deviceKind
+            val day = spec.deviceDay
+            // The Library has its own Filter and View Options; collections and folders show everything in them.
+            val library = spec.key == AlbumSpec.DEVICE_KEY
+            val filter = if (library) settings.deviceFilter else "all"
+            val shots = !library || settings.deviceScreenshots || filter == "screenshots"
             val sources = deviceSources
+            val inCloud = deviceUploaded
+            val now = System.currentTimeMillis()
+            val zone = zoneId
             withContext(Dispatchers.Default) {
+                val S = io.github.drtron1c.cloudphotos.photos.DeviceSummary
                 all.asSequence()
                     .filter { if (folder == null) sources.includes(it.folder) else it.folder == folder }
+                    .filter { kind == null || S.matches(kind, it, it.asset.id in inCloud, now) }
+                    .filter { day == null || (it.asset.date > 0 && S.dayOf(it.asset.date, zone).toString() == day) }
+                    .filter {
+                        val a = it.asset
+                        val shot = S.isScreenshot(it)
+                        (shots || !shot) && io.github.drtron1c.cloudphotos.photos.DeviceFilter.keep(filter, a.isVideo, a.isFavorite, shot, a.id in inCloud)
+                    }
                     .map { it.asset }
-                    .filter { io.github.drtron1c.cloudphotos.photos.DeviceFilter.keep(filter, it.isVideo, it.isFavorite) }
                     .toList()
             }
         }
-        // Newest first, then the way the grid wants them (newest at the bottom unless Newest at Top).
-        val sorted = items.sortedWith(compareByDescending<Asset> { it.date }.thenByDescending { it.id })
+        // Newest first (Recently Added: newest to arrive first), then the way the grid wants them
+        // (newest at the bottom unless Newest at Top).
+        val byAdded = spec.deviceKind == "recent" || (spec.key == AlbumSpec.DEVICE_KEY && settings.deviceSort == "added")
+        val sorted = if (byAdded) items.sortedWith(compareByDescending<Asset> { it.addedDate }.thenByDescending { it.date }.thenByDescending { it.id })
+        else items.sortedWith(compareByDescending<Asset> { it.date }.thenByDescending { it.id })
         return if (newestTop) sorted else sorted.asReversed().toList()
     }
 
@@ -4209,21 +4255,22 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
             val fromCloud = ms.filter { io.github.drtron1c.cloudphotos.photos.DeviceFolders.isFromCloud(io.github.drtron1c.cloudphotos.photos.DeviceFolders.pathOf(it.folder)) }
                 .map { it.asset.id }
             val uploaded = io.github.drtron1c.cloudphotos.photos.DeviceMedia.uploaded(app)
+            val shownItems = all.filter { sources.includes(it.folder) }
+            val inCloud = uploaded + fromCloud
             DeviceScan(
                 items = all,
-                shownFolders = io.github.drtron1c.cloudphotos.photos.DeviceMedia.folders(all.filter { sources.includes(it.folder) }, names),
+                shownFolders = io.github.drtron1c.cloudphotos.photos.DeviceMedia.folders(shownItems, names),
                 allFolders = io.github.drtron1c.cloudphotos.photos.DeviceMedia.folders(ms, names),
                 names = names,
-                inCloud = uploaded + fromCloud,
+                inCloud = inCloud,
+                summary = io.github.drtron1c.cloudphotos.photos.DeviceSummary.of(shownItems, inCloud, zoneId, System.currentTimeMillis()),
             )
         }
         deviceFolders = result.shownFolders
         deviceAllFolders = result.allFolders
         deviceTreeNames = result.names
         deviceUploaded = result.inCloud
-        // The folder you were looking at isn't there any more (removed from the sources, emptied).
-        val folder = settings.deviceFolder
-        if (folder.isNotEmpty() && result.shownFolders.none { it.key == folder }) settings.deviceFolder = ""
+        deviceSummary = result.summary
         // Kept only if nothing changed on the device while it was being read.
         if (generation == deviceScanGeneration) deviceScanCache = result.items
         result.items
@@ -4235,7 +4282,14 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
         val allFolders: List<io.github.drtron1c.cloudphotos.photos.DeviceFolder>,
         val names: Map<String, String>,
         val inCloud: Set<String>,
+        val summary: io.github.drtron1c.cloudphotos.photos.DeviceSummary,
     )
+
+    /** Collections: makes sure the device has been read (its counts, covers and days come from that read). */
+    fun loadDeviceSummary() {
+        if (deviceAccess == io.github.drtron1c.cloudphotos.photos.DeviceMedia.Access.None) return
+        viewModelScope.launch { runCatching { scanDevice() } }
+    }
 
     /** Re-reads the device (when [rescan]) and reloads every device list that's open. */
     fun refreshDevice(rescan: Boolean = true) {
@@ -4326,7 +4380,6 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
             runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
         val s = deviceSources
-        if (settings.deviceFolder == io.github.drtron1c.cloudphotos.photos.DeviceFolders.treeKey(tree)) settings.deviceFolder = ""
         changeDeviceSources(s.copy(trees = s.trees - tree))
     }
 
@@ -4423,9 +4476,9 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
                     val changed = a.copy(isFavorite = favourite)
                     lists.values.filter { it.spec.isDevice }.forEach { it.update(changed) }
                 }
-                forgetDeviceScan()
                 done()
-                if (settings.deviceFilter == "favourites") refreshDevice()
+                // Favourites (and the Library's Favourites filter) change with it.
+                refreshDevice()
             }
         }
     }

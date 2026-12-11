@@ -74,6 +74,21 @@ object DeviceTestMedia {
         return out
     }
 
+    /** A made-up screenshot, where Android keeps them (for the Screenshots collection). */
+    fun insertScreenshot(context: Context): Uri? {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "Screenshot_cptest_${System.nanoTime()}.png")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Screenshots/")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: return null
+        resolver.openOutputStream(uri)?.use { picture(3, 540, 1170).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        return uri
+    }
+
     fun remove(context: Context, uris: List<Uri>) {
         for (u in uris) runCatching { context.contentResolver.delete(u, null, null) }
     }
@@ -99,6 +114,87 @@ class DeviceGalleryOnDeviceTest {
         app.graph.settings.deviceSources = ""
         app.graph.settings.deviceFolder = ""
         app.graph.settings.deviceFilter = "all"
+        app.graph.settings.deviceSort = "captured"
+        app.graph.settings.deviceScreenshots = true
+        app.graph.settings.deviceView = "all"
+    }
+
+    /** The ids of [ids] that [spec]'s list shows, in its order (waits for it to be read). */
+    private fun shown(vm: MainViewModel, spec: AlbumSpec, ids: Set<String>): List<String> {
+        var got: List<String>? = null
+        val until = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < until) {
+            instr.runOnMainSync {
+                val l = vm.list(spec)
+                if (l.count >= 0 && !l.refreshing) got = (0 until l.count).mapNotNull { l[it]?.id }.filter { it in ids }
+            }
+            if (got != null) break
+            Thread.sleep(200)
+        }
+        return got ?: emptyList()
+    }
+
+    @Test
+    fun collectionsSortWhatIsOnTheDevice() {
+        val shot = DeviceTestMedia.insertScreenshot(ctx)
+        assertNotNull("screenshot written", shot)
+        try {
+            val ids = made.map { DeviceMedia.ID_PREFIX + it.lastPathSegment }.toSet()
+            val shotId = DeviceMedia.ID_PREFIX + shot!!.lastPathSegment
+            lateinit var vm: MainViewModel
+            instr.runOnMainSync { vm = MainViewModel(ctx.applicationContext as Application) }
+            // Recents: all of them; Screenshots: only the screenshot; Recently Added: everything just added.
+            assertEquals(5, shown(vm, vm.deviceKindSpec("all"), ids).size)
+            assertEquals(listOf(shotId), shown(vm, vm.deviceKindSpec("screenshots"), ids + shotId))
+            assertEquals(5, shown(vm, vm.deviceKindSpec("recent"), ids).size)
+            assertEquals(0, shown(vm, vm.deviceKindSpec("videos"), ids).size)
+            assertEquals(0, shown(vm, vm.deviceKindSpec("favourites"), ids).size)
+            // The counts and covers Collections shows came from the same read.
+            var summary = io.github.drtron1c.cloudphotos.photos.DeviceSummary.EMPTY
+            instr.runOnMainSync { summary = vm.deviceSummary }
+            assertTrue("all: ${summary.count("all")}", summary.count("all") >= 6)
+            assertTrue(summary.count("screenshots") >= 1)
+            assertTrue(summary.days.isNotEmpty())
+            assertNotNull(summary.cover("all"))
+            // Recent Days: each test photo is in its own day's list.
+            val zone = java.time.ZoneId.systemDefault()
+            val items = ours()
+            for (day in items.map { io.github.drtron1c.cloudphotos.photos.DeviceSummary.dayOf(it.asset.date, zone) }.toSet()) {
+                val want = items.filter { io.github.drtron1c.cloudphotos.photos.DeviceSummary.dayOf(it.asset.date, zone) == day }.map { it.asset.id }.toSet()
+                assertEquals(want, shown(vm, vm.deviceDaySpec(day), ids).toSet())
+            }
+            // View Options › Screenshots off hides it from the Library (not from Screenshots).
+            assertTrue(shotId in shown(vm, AlbumSpec.DEVICE, ids + shotId))
+            instr.runOnMainSync { vm.setDeviceScreenshots(false) }
+            Thread.sleep(500)
+            assertFalse(shotId in shown(vm, AlbumSpec.DEVICE, ids + shotId))
+            assertEquals(5, shown(vm, AlbumSpec.DEVICE, ids + shotId).size)
+            // Filter › Screenshots shows it again.
+            instr.runOnMainSync { vm.setDeviceFilter("screenshots") }
+            Thread.sleep(500)
+            assertEquals(listOf(shotId), shown(vm, AlbumSpec.DEVICE, ids + shotId))
+            instr.runOnMainSync { vm.setDeviceFilter("all"); vm.setDeviceScreenshots(true) }
+            // Sort By Date Captured: in the order they were taken (newest last unless Newest at Top).
+            Thread.sleep(500)
+            var newestTop = false
+            instr.runOnMainSync { newestTop = vm.settings.newestOnTop }
+            val taken = items.sortedByDescending { it.asset.date }.map { it.asset.id }
+            assertEquals(if (newestTop) taken else taken.reversed(), shown(vm, AlbumSpec.DEVICE, ids))
+            // Years / Months cards: all five in this year's card.
+            var periods: List<Period> = emptyList()
+            instr.runOnMainSync {
+                val l = vm.list(AlbumSpec.DEVICE)
+                periods = periodsOf((0 until l.count).map { l[it] }, byYear = true, newestTop = vm.settings.newestOnTop)
+            }
+            assertTrue(periods.isNotEmpty())
+            assertEquals(periods.sumOf { it.subtitle.filter { c -> c.isDigit() }.toInt() }, run {
+                var n = 0
+                instr.runOnMainSync { n = vm.list(AlbumSpec.DEVICE).count }
+                n
+            })
+        } finally {
+            DeviceTestMedia.remove(ctx, listOfNotNull(shot))
+        }
     }
 
     private fun ours(): List<io.github.drtron1c.cloudphotos.photos.DeviceItem> {
