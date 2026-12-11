@@ -327,8 +327,12 @@ class ScreensOnDeviceTest {
         e.recycle()
     }
 
+    /** The app's screens, for the log: which screen each shot shows. */
+    private var shown: (() -> String)? = null
+
     private fun shot(name: String, waitMs: Long = 2500) {
         Thread.sleep(waitMs)
+        android.util.Log.i("SCREENS", "shot $name on ${shown?.invoke()}")
         val b = instr.uiAutomation.takeScreenshot() ?: return
         // Half size is plenty to compare layouts, and keeps the CI logs small.
         kit.save(Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true), "ui-$name.png")
@@ -354,6 +358,7 @@ class ScreensOnDeviceTest {
         lateinit var vm: MainViewModel
         ui { activity ->
             vm = MainViewModel(app)
+            shown = { vm.stack.toList().joinToString(" › ") { it.javaClass.simpleName }.ifEmpty { vm.tab.name } }
             vm.openForPreview()
             activity.enableEdgeToEdge()
             activity.setContent {
@@ -564,8 +569,10 @@ class ScreensOnDeviceTest {
                 findDesc("Live Photo frames")?.let { r -> sh("input tap ${r.left + r.width() * 7 / 10} ${r.centerY()}") }
                 shot("editor-live", 2000)
                 // Markup › + › Square: it's picked (dashed frame, resize handle); drag it somewhere else.
+                android.util.Log.i("SCREENS", "before Markup on ${shown?.invoke()}")
                 tapDesc("Markup", w / 2, h - (40 * d).toInt())
                 Thread.sleep(1200)
+                android.util.Log.i("SCREENS", "after Markup on ${shown?.invoke()}")
                 tapDesc("Add text, signature or shape", w / 2, h - (120 * d).toInt())
                 Thread.sleep(1200)
                 tapDesc("Square", w / 2, h / 2)
