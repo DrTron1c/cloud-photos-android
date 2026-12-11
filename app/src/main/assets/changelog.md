@@ -14,6 +14,7 @@
 - **Mouse and trackpad** — right-click a photo, album or collection for its menu. Thumbnails and tiles highlight under the pointer.
 - **Open in New Window** — on tablets, a photo's ••• and touch-and-hold menus open it in a window of its own (split screen or floating).
 - **Personal or Shared Library** in the Library's sort menu too.
+- **Recently Shared** — Utilities lists what you've shared from here (Settings › Recently Viewed & Shared; on this device only).
 
 ## Build 33 · Collections, albums and People like iOS 18 and 26
 - **Trips** — stretches of photos far from home, by year (Collections › Trips). Tap one for all its photos, touch and hold to play it as a memory.
