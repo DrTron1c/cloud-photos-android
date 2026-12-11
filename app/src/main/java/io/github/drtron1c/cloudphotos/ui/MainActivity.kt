@@ -222,7 +222,8 @@ open class MainActivity : FragmentActivity(), PipHost {
 
     override fun onDestroy() {
         // "Until the app closes": closing the app (not just rotating it) empties the video cache.
-        if (isFinishing && !isChangingConfigurations && vm.settings.mediaCacheKeep == "session") vm.clearMediaCacheQuietly()
+        // (Not when the "Photos" window closes: that cache is the iCloud library's, which may still be open.)
+        if (!deviceOnly && isFinishing && !isChangingConfigurations && vm.settings.mediaCacheKeep == "session") vm.clearMediaCacheQuietly()
         super.onDestroy()
     }
 }
