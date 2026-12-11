@@ -385,7 +385,9 @@ fun PhotoGrid(
                                 long.consume()
                                 val far = viewConfiguration.touchSlop * 2
                                 while (true) {
-                                    val ev = awaitPointerEvent()
+                                    // Taken before the photo under the finger sees it (Initial pass), so
+                                    // letting go doesn't also count as a tap that opens the photo.
+                                    val ev = awaitPointerEvent(PointerEventPass.Initial)
                                     val c = ev.changes.firstOrNull { it.id == long.id } ?: break
                                     if (!c.pressed) { c.consume(); break }
                                     c.consume()

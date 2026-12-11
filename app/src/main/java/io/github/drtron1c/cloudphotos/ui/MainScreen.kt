@@ -377,17 +377,9 @@ private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean,
                 if (list == null) LaunchedEffect(Unit) { back() }
                 else SlideshowScreen(vm, list, route.index, level = i + 1) { back() }
             }
-            is Route.Editor -> {
-                val asset = vm.listByKey(route.key)?.get(route.index)
-                if (asset == null) LaunchedEffect(Unit) { back() }
-                else EditorScreen(vm, asset) { back() }
-            }
-            is Route.Trim -> {
-                // Videos are edited in the editor, which opens on Video (trim).
-                val asset = vm.listByKey(route.key)?.get(route.index)
-                if (asset == null) LaunchedEffect(Unit) { back() }
-                else EditorScreen(vm, asset) { back() }
-            }
+            is Route.Editor -> EditorRoute(vm, route.key, route.index) { back() }
+            // Videos are edited in the editor, which opens on Video (trim).
+            is Route.Trim -> EditorRoute(vm, route.key, route.index) { back() }
             is Route.MemoryPlayer -> {
                 val memory = vm.memoryById(route.id)
                 if (memory == null) LaunchedEffect(Unit) { back() }
@@ -615,4 +607,27 @@ private fun phaseKind(p: Phase): String = when (p) {
     is Phase.TwoFactor -> "twofactor"
     is Phase.Failed -> "failed"
     Phase.Ready -> "ready"
+}
+
+/**
+ * The editor keeps the photo it opened with: if its list reloads or moves on (a new photo arrives,
+ * a page is let go) while you edit, your edits aren't lost and it doesn't switch photo. It only
+ * closes if the photo can't be found at all.
+ */
+@Composable
+private fun EditorRoute(vm: MainViewModel, key: String, index: Int, back: () -> Unit) {
+    val list = vm.listByKey(key)
+    var held by remember(key, index) { mutableStateOf<io.github.drtron1c.cloudphotos.photos.Asset?>(null) }
+    val now = list?.get(index)
+    if (held == null && now != null) held = now
+    val asset = held
+    if (asset != null) {
+        EditorScreen(vm, asset, back)
+    } else {
+        LaunchedEffect(key, index) {
+            list?.ensure(index)
+            kotlinx.coroutines.delay(4000)
+            if (held == null) back()
+        }
+    }
 }

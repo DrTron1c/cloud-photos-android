@@ -179,9 +179,10 @@ class MediaExtrasOnDeviceTest {
         VideoEdits.export(ctx, source, out, 0, 0, edit) {}
         val b = middleFrame(out)
         Log.i("CompanionTest", "VIDEO_TURN size=${b.width}x${b.height} top=${Integer.toHexString(b.at(0.5f, 0.25f))} bottom=${Integer.toHexString(b.at(0.5f, 0.75f))}")
-        // 640×480 turned is 480×640; the left half is 240×640.
-        assertEquals(240.0, b.width.toDouble(), 8.0)
-        assertEquals(640.0, b.height.toDouble(), 8.0)
+        // 640×480 turned is 480×640; the left half is 240×640 — the same shape at least (Media3 picks
+        // the nearest size the phone's encoder takes: the emulator's makes it 192×512).
+        assertEquals(240.0 / 640.0, b.width.toDouble() / b.height, 0.02)
+        assertTrue("upright: ${b.width}x${b.height}", b.height > b.width)
         // The red top-left quarter ends up bottom-left after turning anticlockwise.
         assertTrue("bottom should be red", isRed(b.at(0.5f, 0.75f)))
         assertTrue("top should be grey", isGrey(b.at(0.5f, 0.25f)))

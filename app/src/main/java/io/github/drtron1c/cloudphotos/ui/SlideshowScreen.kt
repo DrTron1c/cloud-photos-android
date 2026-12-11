@@ -497,7 +497,7 @@ private fun SlideshowOptions(
             Slider(
                 value = (17 - s.slideshowSeconds.coerceIn(2, 15)).toFloat(),
                 onValueChange = { s.slideshowSeconds = 17 - it.toInt().coerceIn(2, 15) },
-                valueRange = 2f..15f, steps = 12, modifier = Modifier.weight(1f),
+                valueRange = 2f..15f, modifier = Modifier.weight(1f),
             )
         }
         if (saveAllowed) {

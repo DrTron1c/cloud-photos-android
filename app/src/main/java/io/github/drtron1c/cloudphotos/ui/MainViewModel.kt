@@ -611,7 +611,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val indexMatchesLibrary: Boolean
         get() {
-            val lib = library() ?: return false
+            // Only looks: never starts the library list (this is read inside snapshotFlow blocks,
+            // which mustn't change anything). Reading libraryListMade re-runs them once it's made.
+            libraryListMade
+            val lib = lists[keyFor(AlbumSpec.LIBRARY)] as? AssetList ?: return false
             return index.ready && lib.count >= 0 && index.entries.size == lib.count
         }
 
@@ -1974,9 +1977,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Photo Shuffle and the widget never keep a photo that's since been hidden or deleted. */
     private val pruneWatch = viewModelScope.launch(Dispatchers.Main) {
-        androidx.compose.runtime.snapshotFlow { if (indexMatchesLibrary && index.ready) index.entries else null }
+        // Only the index's own state is read here: snapshotFlow's block mustn't start anything
+        // (looking at the library list would start loading it inside a read-only snapshot).
+        androidx.compose.runtime.snapshotFlow { if (index.ready && !index.building) index.entries else null }
             .collect { entries ->
-                if (entries == null || entries.isEmpty()) return@collect
+                if (entries == null || entries.isEmpty() || !indexMatchesLibrary) return@collect
                 if (zone != io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.zone(getApplication())) return@collect
                 val ids = entries.map { it.id }
                 withContext(Dispatchers.IO) {
