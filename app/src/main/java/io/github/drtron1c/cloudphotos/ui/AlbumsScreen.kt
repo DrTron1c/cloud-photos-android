@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -158,6 +159,7 @@ fun iconFor(spec: AlbumSpec): ImageVector = when (spec.icon) {
     "wallpaper" -> Icons.Outlined.Wallpaper
     "trip" -> Icons.Outlined.Luggage
     "folder" -> Icons.Outlined.Folder
+    "device" -> Icons.Outlined.PermMedia
     "import" -> Icons.Outlined.SdCard
     "type:portrait" -> Icons.Outlined.Portrait
     "type:animated" -> Icons.Outlined.Gif

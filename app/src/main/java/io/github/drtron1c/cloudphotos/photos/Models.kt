@@ -62,6 +62,9 @@ data class Asset(
     val isPortrait get() = !isVideo && (rendered == 7 || rendered == 8)
     val isLive get() = !isVideo && liveVideo != null
 
+    /** On this device (the On This Device tab), not in iCloud. */
+    val isOnDevice get() = id.startsWith("device:") || id.startsWith("devdoc:")
+
     /**
      * Days left in Recently Deleted before iCloud removes it for good (Apple keeps deleted items
      * for 30 days), or null if unknown.
@@ -315,7 +318,11 @@ data class Asset(
     }
 }
 
-enum class AlbumKind { Library, Smart, User, Hidden, Deleted, Shared, Virtual }
+enum class AlbumKind {
+    Library, Smart, User, Hidden, Deleted, Shared, Virtual,
+    /** Photos and videos on this device (the On This Device tab) — not in iCloud. */
+    Device,
+}
 
 /** How to query one album / collection through CloudKit (or where its items come from). */
 data class AlbumSpec(
@@ -329,8 +336,14 @@ data class AlbumSpec(
 ) {
     fun filters(): JSONArray? = filterJson?.takeIf { it.startsWith("[") }?.let { JSONArray(it) }
 
-    /** Items can be favourited / deleted / hidden (not Shared Albums). */
-    val editable get() = kind != AlbumKind.Shared
+    /** Items can be favourited / deleted / hidden in iCloud (not Shared Albums, not what's on this device). */
+    val editable get() = kind != AlbumKind.Shared && kind != AlbumKind.Device
+
+    /** What's on this device (the On This Device tab and its folders and bin). */
+    val isDevice get() = kind == AlbumKind.Device
+
+    /** This device's bin (Android keeps things there for 30 days). */
+    val isDeviceBin get() = kind == AlbumKind.Device && key == DEVICE_BIN_KEY
 
     fun toJson(): JSONObject = JSONObject().put("k", key).put("t", title).put("kind", kind.name)
         .put("o", objType).put("l", listType).putOpt("f", filterJson).put("i", icon)
@@ -403,6 +416,19 @@ data class AlbumSpec(
         /** Collections computed on the phone (search results, duplicates, recently edited/viewed…). */
         fun virtual(key: String, title: String, icon: String = "photo") =
             AlbumSpec("virtual:$key", title, AlbumKind.Virtual, "", "", icon = icon)
+
+        const val DEVICE_KEY = "device"
+        const val DEVICE_BIN_KEY = "device:bin"
+
+        /** Everything on this device that the On This Device tab shows. */
+        val DEVICE = AlbumSpec(DEVICE_KEY, "On This Device", AlbumKind.Device, "", "", icon = "device")
+
+        /** One folder on this device ([folderKey] as in DeviceFolders). */
+        fun deviceFolder(folderKey: String, title: String) =
+            AlbumSpec("device:folder:$folderKey", title, AlbumKind.Device, "", "", filterJson = folderKey, icon = "folder")
+
+        /** This device's bin: things deleted from On This Device, kept by Android for 30 days. */
+        val DEVICE_BIN = AlbumSpec(DEVICE_BIN_KEY, "Recently Deleted", AlbumKind.Device, "", "", icon = "deleted")
     }
 }
 

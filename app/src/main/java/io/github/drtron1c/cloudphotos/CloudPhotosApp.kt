@@ -71,6 +71,9 @@ class AppGraph(context: Context) {
         .components {
             add(OkHttpNetworkFetcherFactory(callFactory = http))
             add(VideoFrameDecoder.Factory())
+            // Photos and videos on this device (the On This Device tab): Android's own thumbnails.
+            add(io.github.drtron1c.cloudphotos.photos.DeviceThumbFetcher.Factory())
+            add(io.github.drtron1c.cloudphotos.photos.DeviceThumbKeyer())
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
         .diskCache {

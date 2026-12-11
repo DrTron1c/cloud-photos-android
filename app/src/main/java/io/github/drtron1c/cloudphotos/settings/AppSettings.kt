@@ -92,6 +92,13 @@ object Keys {
     const val PEOPLE_NAMES = "people_names"
     const val MEDIA_CACHE_MB = "media_cache_mb"
     const val MEDIA_CACHE_KEEP = "media_cache_keep"
+    // On This Device (the gallery of what's on this device) and its "Photos" home-screen shortcut.
+    const val DEVICE_SOURCES = "device_sources"
+    const val DEVICE_FOLDER = "device_folder"
+    const val DEVICE_FILTER = "device_filter"
+    const val SYNC_TREES_SINCE = "sync_trees_since"
+    const val PHOTOS_LOCK = "photos_shortcut_lock"
+    const val PHOTOS_SHORTCUT_NAME = "photos_shortcut_name"
 }
 
 /**
@@ -288,6 +295,17 @@ class AppSettings(private val prefs: SharedPreferences) {
     var mediaCacheMb by int(Keys.MEDIA_CACHE_MB, 1024)
     /** How long cached videos are kept: "session" (until the app closes), "day", "week" or "month". */
     var mediaCacheKeep by str(Keys.MEDIA_CACHE_KEEP, "week")
+
+    /** On This Device: where it looks (see DeviceSources; empty = every folder). */
+    var deviceSources by str(Keys.DEVICE_SOURCES, "")
+    /** On This Device: the folder shown ("" = all of them). */
+    var deviceFolder by str(Keys.DEVICE_FOLDER, "")
+    /** On This Device: "all", "photos", "videos" or "favourites". */
+    var deviceFilter by str(Keys.DEVICE_FILTER, "all")
+    /** The "Photos" home-screen shortcut asks for your fingerprint (or PIN) every time it opens. */
+    var photosLock by bool(Keys.PHOTOS_LOCK, false)
+    /** The home-screen shortcut's name. */
+    var photosShortcutName by str(Keys.PHOTOS_SHORTCUT_NAME, "Photos")
 
     fun raw(): SharedPreferences = prefs
 

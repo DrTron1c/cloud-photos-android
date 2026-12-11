@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!-- Only used when you turn on Auto-upload. -->
+    <!-- The On This Device tab (and Sync This Device to iCloud, when you turn it on). -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
@@ -13,6 +13,8 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
+    <!-- On This Device: if you allow "Media management", moving to the bin and favouriting don't ask each time. -->
+    <uses-permission android:name="android.permission.MANAGE_MEDIA" />
     <!-- Your own app name & picture: installing / removing the companion app made on the device. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -55,6 +57,20 @@
             android:documentLaunchMode="always"
             android:launchMode="standard"
             android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- The "Photos" home-screen shortcut: the photos and videos on this device, in a window (and
+             a recent-apps entry) of its own, opened straight away. -->
+        <activity
+            android:name=".ui.DevicePhotosActivity"
+            android:exported="true"
+            android:label="Photos"
+            android:taskAffinity="${applicationId}.photos"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.CloudPhotos.Photos"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- Launcher names you can choose in Settings › App name. Exactly one is enabled. -->

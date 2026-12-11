@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -104,6 +105,7 @@ fun Sidebar(vm: MainViewModel, modifier: Modifier) {
             item { SideItem(Icons.Filled.PhotoLibrary, "Library", root && vm.tab == Tab.Library) { vm.goHome(Tab.Library) } }
             item { SideItem(Icons.Filled.Collections, "Collections", root && vm.tab == Tab.Albums) { vm.goHome(Tab.Albums) } }
             item { SideItem(Icons.Filled.Search, "Search", root && vm.tab == Tab.Search) { vm.goHome(Tab.Search) } }
+            item { SideItem(Icons.Filled.PermMedia, "On This Device", root && vm.tab == Tab.Device) { vm.goHome(Tab.Device) } }
             if (!vm.offlineMode) {
                 // As on iPad: Pinned, Albums, Shared Albums, Media Types and Utilities, each of which
                 // folds away with the arrow beside its heading.

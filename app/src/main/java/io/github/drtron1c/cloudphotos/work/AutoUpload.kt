@@ -20,6 +20,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.drtron1c.cloudphotos.CloudPhotosApp
 import io.github.drtron1c.cloudphotos.net.SessionExpiredException
+import io.github.drtron1c.cloudphotos.photos.DeviceFolders
+import io.github.drtron1c.cloudphotos.photos.DeviceMedia
+import io.github.drtron1c.cloudphotos.photos.DeviceSources
 import io.github.drtron1c.cloudphotos.settings.Keys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,8 +31,9 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 
 /**
- * Uploads photos and videos taken / saved on this device to iCloud Photos, like iCloud Photos
- * sync on an iPhone. Runs in the background every ~15 minutes when enabled.
+ * Sync This Device to iCloud (off until you turn it on): uploads photos and videos taken / saved on
+ * this device — from the folders the On This Device tab shows — to iCloud Photos, like iCloud
+ * Photos sync on an iPhone. Runs in the background every ~15 minutes when enabled.
  * Skips anything saved *from* iCloud by this app (Pictures/Movies › Cloud Photos).
  */
 class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -62,8 +66,12 @@ class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
 
         val since = prefs.getLong(Keys.AUTO_UPLOAD_SINCE, System.currentTimeMillis() / 1000)
         val screenshots = prefs.getBoolean(Keys.AUTO_UPLOAD_SCREENSHOTS, true)
-        val pending = withContext(Dispatchers.IO) { findNew(applicationContext, since, screenshots) }
-        if (pending.isEmpty()) {
+        // Only the folders the On This Device tab shows (Settings › On This Device › Folders).
+        val sources = DeviceSources.decode(prefs.getString(Keys.DEVICE_SOURCES, null))
+        val pending = withContext(Dispatchers.IO) { findNew(applicationContext, since, screenshots, sources) }
+        val treeSince = prefs.getLong(Keys.SYNC_TREES_SINCE, System.currentTimeMillis())
+        val fromTrees = withContext(Dispatchers.IO) { findNewInTrees(applicationContext, treeSince, screenshots, sources) }
+        if (pending.isEmpty() && fromTrees.isEmpty()) {
             if (!prefs.contains(Keys.AUTO_UPLOAD_STATUS)) status("Up to date")
             return Result.success()
         }
@@ -76,6 +84,7 @@ class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 try {
                     graph.photos.upload(file, name, modified, zone = "PrimarySync")
                     uploaded++
+                    DeviceMedia.markUploaded(applicationContext, DeviceMedia.ID_PREFIX + item.id)
                 } finally {
                     file.delete()
                 }
@@ -89,6 +98,29 @@ class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
             }
             if (System.currentTimeMillis() - started > 8 * 60 * 1000L) break
         }
+        // Folders added with the folder picker (not in Android's media list): newer than last time.
+        if (failed < 3 && System.currentTimeMillis() - started <= 8 * 60 * 1000L) {
+            for (item in fromTrees) {
+                try {
+                    val (file, name, modified) = graph.media.stageForUpload(DeviceMedia.uriOf(item))
+                    try {
+                        graph.photos.upload(file, name, modified, zone = "PrimarySync")
+                        uploaded++
+                        DeviceMedia.markUploaded(applicationContext, item.id)
+                    } finally {
+                        file.delete()
+                    }
+                    prefs.edit().putLong(Keys.SYNC_TREES_SINCE, item.date).apply()
+                } catch (e: SessionExpiredException) {
+                    status("Paused — sign in to Cloud Photos again to resume")
+                    return Result.success()
+                } catch (e: Exception) {
+                    failed++
+                    if (failed >= 3) break
+                }
+                if (System.currentTimeMillis() - started > 8 * 60 * 1000L) break
+            }
+        }
         val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
         status(
             when {
@@ -100,9 +132,26 @@ class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
         return if (failed > 0 && uploaded == 0) Result.retry() else Result.success()
     }
 
-    private data class Pending(val uri: android.net.Uri, val dateAdded: Long)
+    private data class Pending(val uri: android.net.Uri, val dateAdded: Long, val id: Long)
 
-    private fun findNew(context: Context, since: Long, screenshots: Boolean): List<Pending> {
+    /** New files in added folders, oldest first (skipping ones Android's media list has — those go above). */
+    private fun findNewInTrees(context: Context, since: Long, screenshots: Boolean, sources: DeviceSources): List<io.github.drtron1c.cloudphotos.photos.Asset> {
+        val out = ArrayList<io.github.drtron1c.cloudphotos.photos.DeviceItem>()
+        for (t in sources.trees) {
+            val tree = android.net.Uri.parse(t)
+            if (!DeviceMedia.canRead(context, tree)) continue
+            out += DeviceMedia.scanTree(context, tree).filter { it.asset.date > since }
+        }
+        return out
+            .filter { screenshots || !(it.asset.filename.startsWith("Screenshot", ignoreCase = true) || it.storageKey?.contains("/Screenshots/", ignoreCase = true) == true) }
+            .filter { item -> item.storageKey?.let { !DeviceMedia.inMediaStore(context, it) } ?: true }
+            .distinctBy { it.storageKey ?: it.asset.id }
+            .sortedBy { it.asset.date }
+            .take(60)
+            .map { it.asset }
+    }
+
+    private fun findNew(context: Context, since: Long, screenshots: Boolean, sources: DeviceSources = DeviceSources()): List<Pending> {
         val uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val projection = arrayOf(
             MediaStore.Files.FileColumns._ID,
@@ -126,6 +175,19 @@ class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
             sel.append(" AND (${MediaStore.MediaColumns.RELATIVE_PATH} IS NULL OR ${MediaStore.MediaColumns.RELATIVE_PATH} NOT LIKE ?)")
             args += "%Screenshots%"
         }
+        if (!sources.allFolders) {
+            // Only the ticked folders (none ticked: nothing from Android's media list).
+            val folders = sources.folders.filter { !DeviceFolders.isTree(it) }
+            if (folders.isEmpty()) return emptyList()
+            sel.append(" AND (")
+            folders.forEachIndexed { i, key ->
+                if (i > 0) sel.append(" OR ")
+                sel.append("(${MediaStore.MediaColumns.VOLUME_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?)")
+                args += DeviceFolders.volumeOf(key)
+                args += DeviceFolders.pathOf(key)
+            }
+            sel.append(")")
+        }
         val query = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, sel.toString())
             putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args.toTypedArray())
@@ -141,7 +203,7 @@ class AutoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 val id = c.getLong(idCol)
                 val base = if (c.getInt(typeCol) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO)
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                out += Pending(ContentUris.withAppendedId(base, id), c.getLong(addedCol))
+                out += Pending(ContentUris.withAppendedId(base, id), c.getLong(addedCol), id)
             }
         }
         return out

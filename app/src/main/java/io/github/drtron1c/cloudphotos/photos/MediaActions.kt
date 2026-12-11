@@ -25,6 +25,11 @@ class MediaActions(private val context: Context, private val http: OkHttpClient)
 
     private suspend fun <T> open(v: Version, filename: String, block: (InputStream, Long) -> T): T =
         withContext(Dispatchers.IO) {
+            // On this device (the On This Device tab): read straight from the file, never the network.
+            if (v.url.startsWith("content://") || v.url.startsWith("file://")) {
+                val input = context.contentResolver.openInputStream(Uri.parse(v.url)) ?: throw IOException("Couldn't open $filename")
+                return@withContext input.use { block(it, v.size) }
+            }
             val req = Request.Builder().url(urlFor(v, filename)).build()
             http.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) throw IOException("Download failed (error ${res.code})")
@@ -228,9 +233,12 @@ class MediaActions(private val context: Context, private val http: OkHttpClient)
                 if (ni >= 0) c.getString(ni)?.let { name = it }
                 val ti = c.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
                 val mi = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                // A file in a folder added with Android's folder picker: its last-changed time (milliseconds).
+                val di = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
                 when {
                     ti >= 0 && !c.isNull(ti) && c.getLong(ti) > 0 -> modified = c.getLong(ti)
                     mi >= 0 && !c.isNull(mi) && c.getLong(mi) > 0 -> modified = c.getLong(mi) * 1000
+                    di >= 0 && !c.isNull(di) && c.getLong(di) > 0 -> modified = c.getLong(di)
                 }
             }
         }

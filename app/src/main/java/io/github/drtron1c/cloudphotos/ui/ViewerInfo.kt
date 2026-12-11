@@ -128,6 +128,8 @@ internal suspend fun readCameraInfo(vm: MainViewModel, asset: Asset): CameraInfo
         val info = runCatching {
             val uri = vm.mediaUri(v)
             if (uri.scheme == "file") uri.path?.let { cameraInfoFrom(ExifInterface(File(it))) }
+            // On this device (the On This Device tab): read from the file itself.
+            else if (uri.scheme == "content") vm.openDeviceStream(uri)?.use { cameraInfoFrom(ExifInterface(it)) }
             else vm.imageLoader.diskCache?.openSnapshot(v.checksum)?.use { snap -> cameraInfoFrom(ExifInterface(snap.data.toFile())) }
         }.getOrNull()
         if (info != null) return@withContext info

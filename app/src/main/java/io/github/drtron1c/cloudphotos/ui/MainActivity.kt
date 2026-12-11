@@ -20,6 +20,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.viewmodel.initializer
 import io.github.drtron1c.cloudphotos.identity.CustomLauncher
 import io.github.drtron1c.cloudphotos.identity.IconArt
 
@@ -29,7 +30,14 @@ open class MainActivity : FragmentActivity(), PipHost {
         const val EXTRA_OPEN = "io.github.drtron1c.cloudphotos.OPEN"
     }
 
-    private val vm: MainViewModel by viewModels()
+    /** The "Photos" home-screen shortcut's window (DevicePhotosActivity): only what's on this device. */
+    protected open val deviceOnly: Boolean get() = false
+
+    private val vm: MainViewModel by viewModels {
+        androidx.lifecycle.viewmodel.viewModelFactory {
+            initializer { MainViewModel(application, deviceOnly) }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -48,7 +56,10 @@ open class MainActivity : FragmentActivity(), PipHost {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             LaunchedEffect(s.hideInRecents) { applyRecentsPrivacy(s.hideInRecents) }
-            LaunchedEffect(s.customName, vm.identityVersion) { applyTaskIdentity(s.customName.trim()) }
+            LaunchedEffect(s.customName, s.photosShortcutName, vm.identityVersion) {
+                if (deviceOnly) applyPhotosIdentity(s.photosShortcutName.trim().ifEmpty { "Photos" })
+                else applyTaskIdentity(s.customName.trim())
+            }
             LaunchedEffect(s.highRefresh) { applyRefreshRate(s.highRefresh) }
             CloudPhotosTheme(themeMode = s.themeMode, accentIndex = s.accent) {
                 CompositionLocalProvider(LocalGlassEnabled provides (s.liquidGlass && glassSupported())) { AppRoot(vm) }
@@ -63,6 +74,8 @@ open class MainActivity : FragmentActivity(), PipHost {
 
     /** App shortcuts (long-press the icon), the On This Day notification and the Quick Settings tile. */
     private fun handleLaunchIntent(intent: Intent?) {
+        // The "Photos" window only ever shows what's on this device.
+        if (deviceOnly) { intent?.removeExtra(EXTRA_OPEN); return }
         val target = intent?.getStringExtra(EXTRA_OPEN) ?: return
         intent.removeExtra(EXTRA_OPEN)
         vm.openFromOutside(target)
@@ -151,6 +164,15 @@ open class MainActivity : FragmentActivity(), PipHost {
         setTaskDescription(ActivityManager.TaskDescription(name, icon))
     }
 
+    /** The "Photos" window in recent apps: its own name and picture. */
+    private fun applyPhotosIdentity(name: String) {
+        val full = io.github.drtron1c.cloudphotos.settings.PhotosShortcut.icon(this)
+        val inset = (IconArt.SIZE - IconArt.VISIBLE) / 2
+        val icon = rounded(Bitmap.createBitmap(full, inset, inset, IconArt.VISIBLE, IconArt.VISIBLE))
+        @Suppress("DEPRECATION")
+        setTaskDescription(ActivityManager.TaskDescription(name, icon))
+    }
+
     /** App-icon shape (rounded corners, like every other icon in Recents). */
     private fun rounded(src: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
@@ -210,3 +232,12 @@ open class MainActivity : FragmentActivity(), PipHost {
  * first in split screen, or floating. It locks and keeps things private just like the first.
  */
 class WindowActivity : MainActivity()
+
+/**
+ * The "Photos" home-screen shortcut: the photos and videos on this device, opened straight away in a
+ * window of its own (and its own place in recent apps) — no waiting for iCloud. It can ask for your
+ * fingerprint every time (Settings › On This Device › Require Fingerprint).
+ */
+class DevicePhotosActivity : MainActivity() {
+    override val deviceOnly: Boolean get() = true
+}

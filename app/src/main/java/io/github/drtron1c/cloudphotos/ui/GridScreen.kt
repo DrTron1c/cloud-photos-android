@@ -226,6 +226,12 @@ fun PhotoGrid(
                 if (s.confirmDelete) confirmDelete = true else vm.delete(selected.values.toList()) { endSelection() }
                 true
             }
+            // On this device: to Android's bin (Android asks first), never from the bin itself.
+            (code == android.view.KeyEvent.KEYCODE_FORWARD_DEL || code == android.view.KeyEvent.KEYCODE_DEL) && selecting && selected.isNotEmpty() &&
+                list.spec.isDevice && !list.spec.isDeviceBin && !vm.deviceNeedsOwnConfirm(selected.values.toList()) -> {
+                vm.deviceDelete(selected.values.toList()) { endSelection() }
+                true
+            }
             else -> false
         }
     }
@@ -239,7 +245,7 @@ fun PhotoGrid(
             count < 0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
             }
-            count == 0 -> EmptyAlbum(list)
+            count == 0 -> EmptyAlbum(list) { if (list.spec.isDevice) vm.refreshDevice() else list.refresh() }
             else -> {
                 val entryCount = sections?.size ?: count
                 val newestTop = s.newestOnTop
@@ -427,7 +433,7 @@ fun PhotoGrid(
                                 asset = asset,
                                 listKey = list.key,
                                 dense = columns >= 9,
-                                daysLeft = list.spec.kind == AlbumKind.Deleted,
+                                daysLeft = list.spec.kind == AlbumKind.Deleted || list.spec.isDeviceBin,
                                 selecting = selecting,
                                 isSelected = asset != null && selected.containsKey(asset.id),
                                 onClick = {
@@ -461,7 +467,7 @@ fun PhotoGrid(
                                         asset = asset,
                                         listKey = list.key,
                                         dense = columns >= 9,
-                                        daysLeft = list.spec.kind == AlbumKind.Deleted,
+                                        daysLeft = list.spec.kind == AlbumKind.Deleted || list.spec.isDeviceBin,
                                         selecting = selecting,
                                         isSelected = asset != null && selected.containsKey(asset.id),
                                         onClick = {
@@ -620,6 +626,12 @@ fun PhotoGrid(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
+                    // On this device: Share, Upload to iCloud, •••, Delete (its bin: Delete / Recover).
+                    list.spec.isDevice -> DeviceSelectionBar(
+                        vm, list, chosen, tint, reviewing,
+                        onReview = { reviewing = true },
+                        endSelection = { endSelection() },
+                    )
                     list.spec.kind == AlbumKind.Deleted -> {
                         // Recently Deleted (iPhone): Delete / Recover what's picked — or, with nothing
                         // picked, Delete All / Recover All. Each asks first, over its button.
@@ -729,9 +741,12 @@ fun PhotoGrid(
                                         IosMenuItem("Paste Edits", Icons.Outlined.ContentPaste) { menu = false; vm.pasteEdits(chosen); endSelection() }
                                     }
                                 }
-                                IosMenuGap()
-                                IosMenuItem("Save to Device", Icons.Outlined.Download) { menu = false; vm.saveToDevice(chosen); endSelection() }
-                                IosMenuItem("Export…", Icons.Outlined.FolderOpen) { menu = false; vm.exportAssets(chosen, list.spec.title); endSelection() }
+                                // Never for Hidden: copies on the device would turn up in every gallery (and On This Device).
+                                if (!hiddenHere && chosen.none { it.isHidden }) {
+                                    IosMenuGap()
+                                    IosMenuItem("Save to Device", Icons.Outlined.Download) { menu = false; vm.saveToDevice(chosen); endSelection() }
+                                    IosMenuItem("Export…", Icons.Outlined.FolderOpen) { menu = false; vm.exportAssets(chosen, list.spec.title); endSelection() }
+                                }
                             }
                             IosConfirm(
                                 expanded = askHide,
@@ -824,7 +839,7 @@ private fun DayHeader(e: GridEntry.Header) {
 }
 
 @Composable
-private fun SelectedLabel(n: Int, modifier: Modifier) {
+internal fun SelectedLabel(n: Int, modifier: Modifier) {
     val p = LocalPalette.current
     Text(
         if (n == 0) "Select Items" else if (n == 1) "1 Item Selected" else "$n Items Selected",
@@ -897,6 +912,10 @@ private fun GridCell(
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp),
                     )
                 }
+                // On this device and already in iCloud: a small cloud, top right.
+                if (asset.isOnDevice && !selecting && vm.deviceInCloud(asset)) {
+                    DeviceCloudBadge(Modifier.align(Alignment.TopEnd).padding(5.dp).shadow(2.dp, CircleShape, clip = false))
+                }
                 if (asset.isFavorite && !selecting && s.showFavouriteBadges) {
                     Icon(
                         Icons.Filled.Favorite, null, tint = Color.White,
@@ -945,7 +964,7 @@ private fun FooterCount(list: MediaList) {
 }
 
 @Composable
-private fun EmptyAlbum(list: MediaList) {
+private fun EmptyAlbum(list: MediaList, onRefresh: () -> Unit) {
     val p = LocalPalette.current
     val spec = list.spec
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -959,13 +978,14 @@ private fun EmptyAlbum(list: MediaList) {
                     AlbumKind.Deleted -> "Items you delete stay here for 30 days."
                     AlbumKind.Hidden -> "Items you hide will appear here."
                     AlbumKind.Virtual -> "Nothing matches."
+                    AlbumKind.Device -> if (spec.isDeviceBin) "Items you delete on this device stay here for 30 days." else "Nothing in ${spec.title}."
                     else -> "Nothing in ${spec.title} yet."
                 },
                 color = p.secondaryLabel,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(16.dp))
-            TextButton(onClick = { list.refresh() }) { Text("Refresh") }
+            TextButton(onClick = onRefresh) { Text("Refresh") }
         }
     }
 }

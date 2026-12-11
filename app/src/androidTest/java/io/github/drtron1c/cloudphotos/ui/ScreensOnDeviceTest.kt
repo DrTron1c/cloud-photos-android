@@ -647,6 +647,58 @@ class ScreensOnDeviceTest {
                 ui { vm.stickersOpen = "" }
                 shot("stickers", 1200)
                 ui { vm.stickersOpen = null }
+
+                // On This Device, with made-up pictures put on the device for the test (taken off after).
+                val made = DeviceTestMedia.insert(ctx)
+                try {
+                    // (Not allowed yet: the CI script takes the permission back before this runs.)
+                    ui { vm.checkDeviceAccess(); vm.goHome(Tab.Device) }
+                    shot("device-access", 2000)
+                    sh("pm grant ${ctx.packageName} android.permission.READ_MEDIA_IMAGES")
+                    sh("pm grant ${ctx.packageName} android.permission.READ_MEDIA_VIDEO")
+                    ui { vm.checkDeviceAccess(); vm.refreshDevice() }
+                    shot("device-tab", 4000)
+                    tapDesc("All Folders", w - (220 * d).toInt(), (60 * d).toInt())
+                    shot("device-folders", 1500)
+                    sh("input keyevent 4")
+                    Thread.sleep(800)
+                    ui { vm.open(Route.Viewer(vm.list(vm.deviceSpec()).key, 0)) }
+                    shot("device-viewer", 3500)
+                    ui { vm.back(); vm.open(Route.DeviceSettings) }
+                    shot("device-settings", 2500)
+                    swipeUp()
+                    shot("device-settings-lower", 1500)
+                    swipeUp()
+                    shot("device-settings-bottom", 1500)
+                    ui { vm.back() }
+                    Thread.sleep(800)
+                    // The "Photos" home-screen shortcut's window: just what's on this device.
+                    ui { activity ->
+                        val photos = MainViewModel(app, deviceOnly = true)
+                        activity.setContent {
+                            CloudPhotosTheme(themeMode = s.themeMode, accentIndex = s.accent) {
+                                CompositionLocalProvider(LocalGlassEnabled provides (s.liquidGlass && glassSupported())) { AppRoot(photos) }
+                            }
+                        }
+                    }
+                    shot("photos-shortcut", 4000)
+                } finally {
+                    DeviceTestMedia.remove(ctx, made)
+                    // Back to the app as it was, for the dark-mode shots.
+                    ui { activity ->
+                        activity.setContent {
+                            CloudPhotosTheme(themeMode = s.themeMode, accentIndex = s.accent) {
+                                CompositionLocalProvider(LocalGlassEnabled provides (s.liquidGlass && glassSupported())) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        val frame = phone
+                                        Box(if (frame != null) Modifier.size(frame.first.dp, frame.second.dp) else Modifier.fillMaxSize()) { AppRoot(vm) }
+                                    }
+                                }
+                            }
+                        }
+                        vm.goHome(Tab.Library)
+                    }
+                }
             }
             Thread.sleep(1000)
         }

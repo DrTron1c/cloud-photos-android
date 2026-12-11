@@ -109,6 +109,8 @@ sealed interface Route {
     data object Trips : Route
     /** Import from a camera, SD card or USB drive (as on iPad). */
     data object Import : Route
+    /** On This Device's folders, syncing to iCloud and the "Photos" home-screen shortcut. */
+    data object DeviceSettings : Route
     data class Trim(val key: String, val index: Int) : Route
 
     /** Covers the whole window (photo viewer, slideshow, editor…), even next to a sidebar. */
@@ -116,7 +118,11 @@ sealed interface Route {
         get() = this is Viewer || this is Slideshow || this is Editor || this is MemoryPlayer || this is Trim
 }
 
-enum class Tab { Library, Albums, Search }
+enum class Tab {
+    Library, Albums, Search,
+    /** On This Device: photos and videos on this device (not in iCloud). */
+    Device,
+}
 
 /** One block in the Days view: a day header or a photo position. */
 sealed interface GridEntry {
@@ -162,7 +168,11 @@ class ThumbShadow(view: android.view.View, private val bmp: Bitmap) : android.vi
     }
 }
 
-class MainViewModel(app: Application) : AndroidViewModel(app) {
+/**
+ * Everything the screens show and do. [deviceOnly]: the "Photos" home-screen shortcut — only what's
+ * on this device, opened straight away (no iCloud sign-in, nothing goes online unless you upload).
+ */
+class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: Boolean = false) : AndroidViewModel(app) {
     private val graph = (app as CloudPhotosApp).graph
     val settings = graph.settings
     val imageLoader get() = graph.imageLoader
@@ -183,6 +193,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (settings.startTab) {
             "albums" -> Tab.Albums
             "search" -> Tab.Search
+            "device" -> Tab.Device
             else -> Tab.Library
         }
     )
@@ -200,7 +211,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var offlineMode by mutableStateOf(false)
         private set
 
-    var locked by mutableStateOf(settings.lockApp)
+    /** Whether opening asks for your fingerprint: the app's own lock, or the "Photos" shortcut's. */
+    val lockOn: Boolean get() = if (deviceOnly) settings.photosLock else settings.lockApp
+
+    var locked by mutableStateOf(lockOn)
         private set
     /** Set while the photo picker / share sheet is open so returning doesn't re-lock. */
     var expectingExternal = false
@@ -254,7 +268,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var companionConflict by mutableStateOf(false)
     private var pendingCompanion: Pair<String, Bitmap>? = null
 
+    // ---------------- On This Device (declared before init, which uses them) ----------------
+
+    /** A change Android asks you to confirm (moving to its bin, favouriting…): shown by DeviceRequestHost. */
+    class DeviceRequest(val sender: android.content.IntentSender, val onResult: (Boolean) -> Unit)
+
+    /** Whether the app may see the photos and videos on this device (all, only ones you picked, none). */
+    var deviceAccess by mutableStateOf(io.github.drtron1c.cloudphotos.photos.DeviceMedia.access(app))
+        private set
+    /** Where On This Device looks (Settings › On This Device › Folders). */
+    var deviceSources by mutableStateOf(io.github.drtron1c.cloudphotos.photos.DeviceSources.decode(settings.deviceSources))
+        private set
+    /** The folders On This Device shows (for its folder menu), newest first. */
+    var deviceFolders by mutableStateOf<List<io.github.drtron1c.cloudphotos.photos.DeviceFolder>>(emptyList())
+        private set
+    /** Every folder of photos / videos Android knows about (for choosing folders). */
+    var deviceAllFolders by mutableStateOf<List<io.github.drtron1c.cloudphotos.photos.DeviceFolder>>(emptyList())
+        private set
+    /** Names of the folders added with the folder picker. */
+    var deviceTreeNames by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    /** Device items already in iCloud: uploaded from here, or saved from iCloud by this app. */
+    var deviceUploaded by mutableStateOf<Set<String>>(emptySet())
+    var deviceRequest by mutableStateOf<DeviceRequest?>(null)
+    /** The "Photos" shortcut, with the app locked: iCloud actions there ask for the app's unlock first. */
+    private var deviceGuardPassed = false
+    private val deviceScanLock = Mutex()
+    @Volatile private var deviceScanCache: List<io.github.drtron1c.cloudphotos.photos.DeviceItem>? = null
+    @Volatile private var deviceScanGeneration = 0
+    private var deviceObserver: android.database.ContentObserver? = null
+    private var deviceChangeJob: kotlinx.coroutines.Job? = null
+    /** The device changed while a photo of it was open: reload once it's closed (so it doesn't jump). */
+    private var deviceStale = false
+    private var deviceWatching = false
+    /** An upload from On This Device has been seen running (so its end is announced once). */
+    private var deviceUploadSeen = false
+
     init {
+        if (deviceOnly) startDeviceOnly() else startApp()
+        watchDeviceUploads()
+    }
+
+    /** The "Photos" home-screen shortcut: straight to what's on this device. */
+    private fun startDeviceOnly() {
+        tab = Tab.Device
+        watchDevice()
+    }
+
+    private fun startApp() {
         graph.photos.zoneName = zone
         graph.reauthHandler = { reauthenticate() }
         recentlyViewed = loadRecentlyViewed()
@@ -550,6 +611,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { io.github.drtron1c.cloudphotos.work.ShuffleWallpaper.clear(getApplication()); Stickers.deleteAll() }
             refreshShuffleCount()
             AutoUploadWorker.schedule(getApplication(), false, true)
+            // Nothing waits to go up to the next account, and the "uploaded" marks were for this one.
+            io.github.drtron1c.cloudphotos.work.DeviceUploadWorker.clear(getApplication())
+            withContext(Dispatchers.IO) { io.github.drtron1c.cloudphotos.photos.DeviceMedia.forgetUploaded(getApplication()) }
+            deviceUploaded = emptySet()
             // Leave nothing of the library behind on this device.
             clearOffline()
             clearRecentlyViewed()
@@ -575,7 +640,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun keyFor(spec: AlbumSpec): String = when (spec.kind) {
-        AlbumKind.Shared, AlbumKind.Virtual -> spec.key + if (settings.newestOnTop) "/t" else "/b"
+        AlbumKind.Shared, AlbumKind.Virtual, AlbumKind.Device -> spec.key + if (settings.newestOnTop) "/t" else "/b"
         else -> spec.key + "@" + zone + (if (settings.newestOnTop) "/t" else "/b") + (if (offlineMode) "/offline" else "")
     }
 
@@ -589,6 +654,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun create(spec: AlbumSpec, key: String): MediaList {
         val newestTop = settings.newestOnTop
+        // On this device: read from the device (works offline, and without iCloud).
+        if (spec.kind == AlbumKind.Device) {
+            watchDevice()
+            return io.github.drtron1c.cloudphotos.photos.DeviceList(key, spec, viewModelScope, { e -> if (e !is CancellationException) toast(friendly(e)) }) {
+                deviceItems(spec, newestTop)
+            }
+        }
         if (offlineMode) {
             return StaticList(key, spec, viewModelScope, ::handleError, staleMs = 0) {
                 val all = withContext(Dispatchers.IO) { graph.offline.manifest(spec.key) } ?: emptyList()
@@ -842,7 +914,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun noteShared(assets: List<Asset>) {
         if (!settings.recentlyViewedEnabled) return
-        val ids = assets.map { it.id }
+        // Only iCloud items (never Hidden ones, nor what's on this device).
+        val ids = assets.filter { !it.isHidden && !it.isOnDevice }.map { it.id }
+        if (ids.isEmpty()) return
         val next = (ids + recentlyShared.filter { it !in ids }).take(200)
         recentlyShared = next
         prefs.edit().putString("recently_shared_ids", next.joinToString(",")).apply()
@@ -1323,11 +1397,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Local file if this rendition is kept offline, else its iCloud link (for Coil). */
     fun model(v: Version): Any {
+        io.github.drtron1c.cloudphotos.photos.DeviceMedia.modelFor(v.url)?.let { return it }
+        if (v.url.startsWith("content://")) return v.url
         val name = graph.offline.nameFor(v)
         return if (name in offlineNames) File(graph.offline.dir, name) else v.url
     }
 
     fun mediaUri(v: Version): Uri {
+        if (v.url.startsWith("content://")) return Uri.parse(v.url)
         val name = graph.offline.nameFor(v)
         return if (name in offlineNames) Uri.fromFile(File(graph.offline.dir, name)) else Uri.parse(v.url)
     }
@@ -1409,6 +1486,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             "places" -> goTo(Route.Places)
             "people" -> goTo(Route.People)
             "upload" -> { goHome(Tab.Library); if (canUpload) uploadRequest++ }
+            "device" -> goHome(Tab.Device)
             "vpn" -> goTo(Route.Vpn)
             "onthisday" -> {
                 stack.clear()
@@ -1443,6 +1521,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val code = e.keyCode
         if (typing && !e.ctrl) return false
         if (keys.dispatch(e)) return true
+        if (deviceOnly) {
+            // The "Photos" shortcut: only what's on this device — no way into the iCloud library or Settings.
+            return when {
+                (e.ctrl && code == android.view.KeyEvent.KEYCODE_R) || code == android.view.KeyEvent.KEYCODE_F5 -> { refreshDevice(); true }
+                code == android.view.KeyEvent.KEYCODE_ESCAPE || (e.isAltPressed && code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -> back()
+                else -> false
+            }
+        }
         if (phase != Phase.Ready) return false
         return when {
             (e.ctrl && code == android.view.KeyEvent.KEYCODE_F) || (e.plain && code == android.view.KeyEvent.KEYCODE_SLASH) -> {
@@ -1451,6 +1537,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             e.ctrl && code == android.view.KeyEvent.KEYCODE_1 -> { goHome(Tab.Library); true }
             e.ctrl && code == android.view.KeyEvent.KEYCODE_2 -> { goHome(Tab.Albums); true }
             e.ctrl && code == android.view.KeyEvent.KEYCODE_3 -> { goHome(Tab.Search); true }
+            e.ctrl && code == android.view.KeyEvent.KEYCODE_4 -> { goHome(Tab.Device); true }
             e.ctrl && code == android.view.KeyEvent.KEYCODE_M && !offlineMode -> { goTo(Route.Memories); true }
             e.ctrl && code == android.view.KeyEvent.KEYCODE_COMMA -> {
                 if (stack.lastOrNull() != Route.Settings) open(Route.Settings); true
@@ -1767,7 +1854,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- files ----------------
 
-    fun saveToDevice(assets: List<Asset>) {
+    fun saveToDevice(all: List<Asset>) {
+        // Hidden stays in Hidden: a copy on the device would turn up in every gallery (and On This Device).
+        val assets = all.filter { !it.isHidden && !it.isOnDevice }
+        if (assets.size < all.size && all.any { it.isHidden }) toast("Hidden items are never saved to the device — unhide them first")
         if (assets.isEmpty()) return
         viewModelScope.launch {
             var saved = 0
@@ -2651,7 +2741,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Reads a photo's text on the device (Live Text). [private] (Hidden / Recently Deleted): read
      * only because you asked, and nothing is kept — not in this session's list, not in search.
      */
-    fun readText(asset: Asset, quiet: Boolean = false, private: Boolean = false, onResult: (io.github.drtron1c.cloudphotos.ai.TextLayout?) -> Unit) {
+    fun readText(asset: Asset, quiet: Boolean = false, privateAsk: Boolean = false, onResult: (io.github.drtron1c.cloudphotos.ai.TextLayout?) -> Unit) {
+        // What's on this device is read when you look at it, and nothing read is kept.
+        val private = privateAsk || asset.isOnDevice
         if (!private) textLayouts[asset.id]?.let { onResult(it); return }
         val key = (if (private) "private:" else "") + asset.id
         // Already being read (e.g. in the background): wait for that instead of reading twice.
@@ -2679,6 +2771,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val v = asset.edited ?: asset.medium ?: asset.thumbnail
                 val bytes = withContext(Dispatchers.IO) {
+                    if (v != null && v.url.startsWith("content://")) {
+                        return@withContext getApplication<Application>().contentResolver.openInputStream(Uri.parse(v.url))?.use { it.readBytes() }
+                    }
                     val local = v?.let { model(it) } as? File
                     local?.readBytes() ?: v?.let { ver ->
                         imageLoader.diskCache?.openSnapshot(ver.checksum)?.use { File(it.data.toString()).readBytes() }
@@ -3111,7 +3206,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (cached != null) {
             put(cached.first, asset.filename); return
         }
-        if (offlineMode) { toast("Not available offline"); return }
+        if (offlineMode && !asset.isOnDevice) { toast("Not available offline"); return }
         viewModelScope.launch {
             busy = "Preparing…"
             try {
@@ -3157,6 +3252,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Save the frame on screen as a photo (to this device, or to your iCloud library). */
     fun saveFrame(asset: Asset, frame: Bitmap, positionMs: Long, toLibrary: Boolean) {
         if (toLibrary && asset.isHidden) { toast(HIDDEN_STAYS); return }
+        // Nor onto the device: the frame would turn up in every gallery (and On This Device).
+        if (!toLibrary && asset.isHidden) { toast("Frames of hidden videos are never saved to the device"); return }
         val app = getApplication<Application>()
         val base = asset.filename.substringBeforeLast('.')
         val name = "${base}_frame_${positionMs / 1000}s.JPG"
@@ -3194,12 +3291,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Waiting for the folder picker: what to export and in which format. */
     var exportRequest by mutableStateOf<ExportRequest?>(null)
 
-    fun exportAssets(assets: List<Asset>, title: String) {
+    fun exportAssets(all: List<Asset>, title: String) {
+        // Hidden stays in Hidden (an exported copy would show up in galleries).
+        val assets = all.filter { !it.isHidden }
+        if (assets.size < all.size) toast("Hidden items are never exported — unhide them first")
         if (assets.isEmpty()) return
         exportRequest = ExportRequest(title, assets, null)
     }
 
     fun exportAll(list: MediaList) {
+        if (list.spec.kind == AlbumKind.Hidden) { toast("Hidden items are never exported — unhide them first"); return }
         exportRequest = ExportRequest(list.spec.title, emptyList(), list)
     }
 
@@ -3211,7 +3312,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val assets = request.assets.ifEmpty {
                     uploadStatus = "Getting ${request.title} ready…"
                     loadAll(request.list ?: return@launch)
-                }
+                }.filter { !it.isHidden }
                 var done = 0
                 var failed = 0
                 assets.forEachIndexed { i, a ->
@@ -3313,6 +3414,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun prefetch(a: Asset) {
+        // On this device: it opens straight from the file, nothing to fetch ahead.
+        if (a.isOnDevice) return
         val app = getApplication<Application>()
         val media = !dataSaverOn()
         suspend fun image(v: Version?, small: Boolean) {
@@ -3775,6 +3878,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (on) {
             prefs.edit()
                 .putLong(Keys.AUTO_UPLOAD_SINCE, if (fromNow) System.currentTimeMillis() / 1000 else 0L)
+                .putLong(Keys.SYNC_TREES_SINCE, if (fromNow) System.currentTimeMillis() else 0L)
                 .putString(Keys.AUTO_UPLOAD_STATUS, "Waiting to run…")
                 .apply()
         }
@@ -3978,6 +4082,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onResumed() {
         expectingExternal = false
+        checkDeviceAccess()
+        if (deviceOnly) return
         val ctx = getApplication<Application>()
         CustomLauncher.reconcile(ctx, appOpen = true)
         refreshCompanion()
@@ -3991,6 +4097,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Back in the app after a while: pick up photos taken on the iPhone meanwhile. */
     fun onForeground() {
+        if (deviceOnly) return
         vpn.onAppOpened()
         updates.onAppForeground()
         updates.checkOnForeground()
@@ -4004,12 +4111,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Leaving the app (not just for a picker / installer): apply launcher icon changes now. */
     fun applyLauncherChanges() {
-        if (!expectingExternal) AppIdentity.applyAll(getApplication(), settings)
+        if (!expectingExternal && !deviceOnly) AppIdentity.applyAll(getApplication(), settings)
     }
 
     /** Leaving the app: "Disconnect when you leave" (not when just opening a picker, share sheet or installer). */
     fun onLeftApp() {
-        if (!expectingExternal && !updates.isHandingOff()) vpn.onAppLeft()
+        if (!expectingExternal && !deviceOnly && !updates.isHandingOff()) vpn.onAppLeft()
     }
 
     /** Settings › Proton VPN › "Only use the internet through the VPN" made start-up wait: switch it off and go. */
@@ -4035,12 +4142,414 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         whatsNew = emptyList()
     }
 
+    // ---------------- On This Device ----------------
+
+    /** The list On This Device shows now: everything, or the folder picked in its folder menu. */
+    fun deviceSpec(): AlbumSpec {
+        val folder = settings.deviceFolder
+        if (folder.isEmpty()) return AlbumSpec.DEVICE
+        val f = deviceFolders.firstOrNull { it.key == folder }
+        return AlbumSpec.deviceFolder(folder, f?.name ?: io.github.drtron1c.cloudphotos.photos.DeviceFolders.name(folder))
+    }
+
+    fun deviceFolderSpec(f: io.github.drtron1c.cloudphotos.photos.DeviceFolder) = AlbumSpec.deviceFolder(f.key, f.name)
+
+    /** Shows one folder ("" = all of them). */
+    fun showDeviceFolder(key: String) {
+        settings.deviceFolder = key
+    }
+
+    fun setDeviceFilter(filter: String) {
+        if (settings.deviceFilter == filter) return
+        settings.deviceFilter = filter
+        refreshDevice(rescan = false)
+    }
+
+    /** The items for a device list: read from the device (once for all its lists), then picked and ordered. */
+    private suspend fun deviceItems(spec: AlbumSpec, newestTop: Boolean): List<Asset> {
+        val app = getApplication<Application>()
+        val items = if (spec.isDeviceBin) {
+            withContext(Dispatchers.IO) { io.github.drtron1c.cloudphotos.photos.DeviceMedia.scanMediaStore(app, trash = true) }.map { it.asset }
+        } else {
+            val all = scanDevice()
+            val folder = spec.filterJson
+            val filter = settings.deviceFilter
+            val sources = deviceSources
+            withContext(Dispatchers.Default) {
+                all.asSequence()
+                    .filter { if (folder == null) sources.includes(it.folder) else it.folder == folder }
+                    .map { it.asset }
+                    .filter { io.github.drtron1c.cloudphotos.photos.DeviceFilter.keep(filter, it.isVideo, it.isFavorite) }
+                    .toList()
+            }
+        }
+        // Newest first, then the way the grid wants them (newest at the bottom unless Newest at Top).
+        val sorted = items.sortedWith(compareByDescending<Asset> { it.date }.thenByDescending { it.id })
+        return if (newestTop) sorted else sorted.asReversed().toList()
+    }
+
+    /** Everything on the device the sources include (read once, until the device changes). */
+    private suspend fun scanDevice(): List<io.github.drtron1c.cloudphotos.photos.DeviceItem> = deviceScanLock.withLock {
+        deviceScanCache?.let { return@withLock it }
+        val app = getApplication<Application>()
+        val sources = deviceSources
+        val generation = deviceScanGeneration
+        val result = withContext(Dispatchers.IO) {
+            val ms = io.github.drtron1c.cloudphotos.photos.DeviceMedia.scanMediaStore(app)
+            val names = HashMap<String, String>()
+            val fromTrees = sources.trees.flatMap { t ->
+                val tree = Uri.parse(t)
+                names[t] = io.github.drtron1c.cloudphotos.photos.DeviceMedia.treeName(app, tree)
+                if (io.github.drtron1c.cloudphotos.photos.DeviceMedia.canRead(app, tree)) io.github.drtron1c.cloudphotos.photos.DeviceMedia.scanTree(app, tree) else emptyList()
+            }
+            // A file in an added folder that Android's list already shows appears once.
+            val shown = ms.asSequence().filter { sources.includes(it.folder) }.mapNotNull { it.storageKey }.toHashSet()
+            val extra = fromTrees.filter { it.storageKey == null || it.storageKey !in shown }.distinctBy { it.asset.id }
+            val all = ms + extra
+            val fromCloud = ms.filter { io.github.drtron1c.cloudphotos.photos.DeviceFolders.isFromCloud(io.github.drtron1c.cloudphotos.photos.DeviceFolders.pathOf(it.folder)) }
+                .map { it.asset.id }
+            val uploaded = io.github.drtron1c.cloudphotos.photos.DeviceMedia.uploaded(app)
+            DeviceScan(
+                items = all,
+                shownFolders = io.github.drtron1c.cloudphotos.photos.DeviceMedia.folders(all.filter { sources.includes(it.folder) }, names),
+                allFolders = io.github.drtron1c.cloudphotos.photos.DeviceMedia.folders(ms, names),
+                names = names,
+                inCloud = uploaded + fromCloud,
+            )
+        }
+        deviceFolders = result.shownFolders
+        deviceAllFolders = result.allFolders
+        deviceTreeNames = result.names
+        deviceUploaded = result.inCloud
+        // The folder you were looking at isn't there any more (removed from the sources, emptied).
+        val folder = settings.deviceFolder
+        if (folder.isNotEmpty() && result.shownFolders.none { it.key == folder }) settings.deviceFolder = ""
+        // Kept only if nothing changed on the device while it was being read.
+        if (generation == deviceScanGeneration) deviceScanCache = result.items
+        result.items
+    }
+
+    private class DeviceScan(
+        val items: List<io.github.drtron1c.cloudphotos.photos.DeviceItem>,
+        val shownFolders: List<io.github.drtron1c.cloudphotos.photos.DeviceFolder>,
+        val allFolders: List<io.github.drtron1c.cloudphotos.photos.DeviceFolder>,
+        val names: Map<String, String>,
+        val inCloud: Set<String>,
+    )
+
+    /** Re-reads the device (when [rescan]) and reloads every device list that's open. */
+    fun refreshDevice(rescan: Boolean = true) {
+        if (rescan) forgetDeviceScan()
+        if (stack.any { isDeviceFullScreen(it) }) { deviceStale = true; return }
+        deviceStale = false
+        lists.values.filter { it.spec.isDevice }.forEach { it.refresh() }
+        // Nothing open yet (or only the folder menu): still read, so the folders are known.
+        if (lists.values.none { it.spec.isDevice && !it.spec.isDeviceBin }) viewModelScope.launch { runCatching { scanDevice() } }
+    }
+
+    private fun isDeviceFullScreen(r: Route): Boolean {
+        val key = when (r) {
+            is Route.Viewer -> r.key
+            is Route.Slideshow -> r.key
+            is Route.Editor -> r.key
+            is Route.Trim -> r.key
+            else -> return false
+        }
+        return lists[key]?.spec?.isDevice == true
+    }
+
+    /** Follows changes on the device (new photos, deletions — from any app) and reloads after a moment. */
+    fun watchDevice() {
+        if (deviceWatching) return
+        deviceWatching = true
+        val app = getApplication<Application>()
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                deviceChangeJob?.cancel()
+                deviceChangeJob = viewModelScope.launch {
+                    delay(1200)
+                    refreshDevice()
+                }
+            }
+        }
+        runCatching { app.contentResolver.registerContentObserver(android.provider.MediaStore.AUTHORITY_URI, true, observer) }
+        deviceObserver = observer
+        // A photo of the device was open while it changed: catch up once it's closed.
+        viewModelScope.launch {
+            snapshotFlow { stack.any { isDeviceFullScreen(it) } }
+                .distinctUntilChanged()
+                .collect { open -> if (!open && deviceStale) refreshDevice(rescan = false) }
+        }
+    }
+
+    override fun onCleared() {
+        deviceObserver?.let { o -> runCatching { getApplication<Application>().contentResolver.unregisterContentObserver(o) } }
+        deviceObserver = null
+        super.onCleared()
+    }
+
+    /** Back from Android's permission question or settings: show what's now allowed. */
+    fun checkDeviceAccess() {
+        val now = io.github.drtron1c.cloudphotos.photos.DeviceMedia.access(getApplication())
+        if (now != deviceAccess) {
+            deviceAccess = now
+            if (deviceWatching) refreshDevice()
+        }
+    }
+
+    fun setDeviceSources(next: io.github.drtron1c.cloudphotos.photos.DeviceSources) {
+        deviceSources = next
+        settings.deviceSources = next.encode()
+        refreshDevice()
+    }
+
+    /** A folder picked with Android's folder picker: kept (its permission too) and shown. */
+    fun addDeviceTree(tree: Uri) {
+        val app = getApplication<Application>()
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val ok = runCatching { app.contentResolver.takePersistableUriPermission(tree, flags) }.isSuccess ||
+            runCatching { app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
+        if (!ok) { toast("Couldn't keep access to that folder"); return }
+        val s = deviceSources
+        if (tree.toString() in s.trees) { toast("That folder is already added"); return }
+        setDeviceSources(s.copy(trees = s.trees + tree.toString()))
+        toast("Folder added")
+    }
+
+    fun removeDeviceTree(tree: String) {
+        val app = getApplication<Application>()
+        runCatching {
+            app.contentResolver.releasePersistableUriPermission(
+                Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }.onFailure {
+            runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        val s = deviceSources
+        if (settings.deviceFolder == io.github.drtron1c.cloudphotos.photos.DeviceFolders.treeKey(tree)) settings.deviceFolder = ""
+        setDeviceSources(s.copy(trees = s.trees - tree))
+    }
+
+    /** Folders: every one (on), or only the ones ticked (off — starting with all of today's ticked). */
+    fun setDeviceAllFolders(on: Boolean) {
+        val s = deviceSources
+        if (on) setDeviceSources(s.copy(allFolders = true))
+        else setDeviceSources(s.copy(allFolders = false, folders = s.folders.ifEmpty { deviceAllFolders.map { it.key }.toSet() }))
+    }
+
+    fun setDeviceFolderShown(key: String, shown: Boolean) {
+        val s = deviceSources
+        setDeviceSources(s.copy(folders = if (shown) s.folders + key else s.folders - key))
+    }
+
+    /** Whether this device item is already in iCloud (uploaded from here, or saved from iCloud). */
+    fun deviceInCloud(a: Asset) = a.id in deviceUploaded
+
+    // ----- changes on the device -----
+
+    private fun removeFromDeviceLists(ids: Set<String>) {
+        lists.values.filter { it.spec.isDevice }.forEach { it.removeAll(ids) }
+        forgetDeviceScan()
+    }
+
+    /** What was read from the device is out of date (a read still going isn't kept either). */
+    private fun forgetDeviceScan() {
+        deviceScanGeneration++
+        deviceScanCache = null
+    }
+
+    /**
+     * Delete: what's in Android's media list goes to its bin (kept 30 days; Android asks you to
+     * confirm unless the app may manage media); files in added folders are deleted for good (ask first).
+     */
+    fun deviceDelete(assets: List<Asset>, done: () -> Unit = {}) {
+        val app = getApplication<Application>()
+        val ms = assets.filter { io.github.drtron1c.cloudphotos.photos.DeviceMedia.isMediaStore(it) }
+        val docs = assets.filter { it.id.startsWith(io.github.drtron1c.cloudphotos.photos.DeviceMedia.DOC_PREFIX) }
+        if (docs.isNotEmpty()) {
+            viewModelScope.launch {
+                val n = withContext(Dispatchers.IO) { io.github.drtron1c.cloudphotos.photos.DeviceMedia.deleteDocuments(app, docs) }
+                removeFromDeviceLists(docs.map { it.id }.toSet())
+                if (n < docs.size) toast("${docs.size - n} couldn't be deleted")
+                if (ms.isEmpty()) { done(); refreshDevice() }
+            }
+        }
+        if (ms.isNotEmpty()) {
+            val sender = runCatching { io.github.drtron1c.cloudphotos.photos.DeviceMedia.trashRequest(app, ms, toBin = true) }.getOrNull()
+            if (sender == null) { toast("Couldn't delete"); return }
+            deviceRequest = DeviceRequest(sender) { ok ->
+                if (ok) {
+                    removeFromDeviceLists(ms.map { it.id }.toSet())
+                    toast(if (ms.size == 1) "Moved to Recently Deleted" else "${ms.size} items moved to Recently Deleted")
+                    done()
+                    refreshDevice()
+                }
+            }
+        }
+    }
+
+    /** Recently Deleted (this device's bin): put back. */
+    fun deviceRecover(assets: List<Asset>, done: () -> Unit = {}) {
+        val sender = runCatching { io.github.drtron1c.cloudphotos.photos.DeviceMedia.trashRequest(getApplication(), assets, toBin = false) }.getOrNull() ?: return
+        deviceRequest = DeviceRequest(sender) { ok ->
+            if (ok) {
+                removeFromDeviceLists(assets.map { it.id }.toSet())
+                done()
+                refreshDevice()
+            }
+        }
+    }
+
+    /** Recently Deleted (this device's bin): gone for good. */
+    fun deviceDeleteForever(assets: List<Asset>, done: () -> Unit = {}) {
+        val sender = runCatching { io.github.drtron1c.cloudphotos.photos.DeviceMedia.deleteRequest(getApplication(), assets) }.getOrNull() ?: return
+        deviceRequest = DeviceRequest(sender) { ok ->
+            if (ok) {
+                removeFromDeviceLists(assets.map { it.id }.toSet())
+                done()
+                refreshDevice()
+            }
+        }
+    }
+
+    /** Favourite on the device (Android's own favourites, as other galleries show them). */
+    fun deviceSetFavourite(assets: List<Asset>, favourite: Boolean, done: () -> Unit = {}) {
+        val ms = assets.filter { io.github.drtron1c.cloudphotos.photos.DeviceMedia.isMediaStore(it) }
+        if (ms.isEmpty()) { toast("Only photos in Android's own folders can be favourites"); return }
+        val sender = runCatching { io.github.drtron1c.cloudphotos.photos.DeviceMedia.favouriteRequest(getApplication(), ms, favourite) }.getOrNull() ?: return
+        deviceRequest = DeviceRequest(sender) { ok ->
+            if (ok) {
+                for (a in ms) {
+                    val changed = a.copy(isFavorite = favourite)
+                    lists.values.filter { it.spec.isDevice }.forEach { it.update(changed) }
+                }
+                forgetDeviceScan()
+                done()
+                if (settings.deviceFilter == "favourites") refreshDevice()
+            }
+        }
+    }
+
+    /** Upload to iCloud: the items you picked, in the background (only to your own iCloud Photos). */
+    fun uploadToICloud(assets: List<Asset>, done: () -> Unit = {}) {
+        val device = assets.filter { it.isOnDevice }
+        val app = getApplication<Application>()
+        if (device.isEmpty()) return
+        if (!graph.auth.isSignedIn) { toast("Sign in to Cloud Photos first, then upload"); return }
+        val fromCloud = device.filter { it.id in deviceUploaded }
+        val send = device - fromCloud.toSet()
+        if (send.isEmpty()) { toast(if (device.size == 1) "It's already in iCloud" else "They're already in iCloud"); done(); return }
+        io.github.drtron1c.cloudphotos.work.DeviceUploadWorker.enqueue(app, send.map { it.id to it.assetRecordName })
+        toast(
+            (if (send.size == 1) "Uploading to iCloud…" else "Uploading ${send.size} items to iCloud…") +
+                if (fromCloud.isNotEmpty()) " (${fromCloud.size} already there)" else "",
+        )
+        done()
+    }
+
+    /** Shows uploads from On This Device as they go, and picks up the result. */
+    private fun watchDeviceUploads() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            androidx.work.WorkManager.getInstance(app)
+                .getWorkInfosForUniqueWorkFlow(io.github.drtron1c.cloudphotos.work.DeviceUploadWorker.WORK)
+                .collect { infos ->
+                    val running = infos.firstOrNull { it.state == androidx.work.WorkInfo.State.RUNNING }
+                    if (running != null) {
+                        val done = running.progress.getInt(io.github.drtron1c.cloudphotos.work.DeviceUploadWorker.DONE, 0)
+                        val total = running.progress.getInt(io.github.drtron1c.cloudphotos.work.DeviceUploadWorker.TOTAL, 0)
+                        uploadStatus = if (total > 1) "Uploading ${(done + 1).coerceAtMost(total)} of $total to iCloud…" else "Uploading to iCloud…"
+                        deviceUploadSeen = true
+                    } else if (deviceUploadSeen && infos.none { it.state == androidx.work.WorkInfo.State.ENQUEUED || it.state == androidx.work.WorkInfo.State.BLOCKED }) {
+                        deviceUploadSeen = false
+                        uploadStatus = null
+                        val status = io.github.drtron1c.cloudphotos.work.DeviceUploadWorker.status(app)
+                        if (status.isNotBlank()) toast(status)
+                        deviceUploaded = deviceUploaded + withContext(Dispatchers.IO) { io.github.drtron1c.cloudphotos.photos.DeviceMedia.uploaded(app) }
+                        if (phase == Phase.Ready && !offlineMode) {
+                            delay(6000)
+                            listFor(AlbumSpec.LIBRARY)?.refresh()
+                            listFor(AlbumSpec.RECENTLY_SAVED)?.refresh()
+                        }
+                    }
+                }
+        }
+    }
+
+    /**
+     * The "Photos" shortcut, with Cloud Photos locked: anything that reaches iCloud (uploading,
+     * syncing) asks for the app's unlock first, once until you leave.
+     */
+    fun deviceGuard(activity: androidx.fragment.app.FragmentActivity?, action: () -> Unit) {
+        if (!deviceOnly || !settings.lockApp || deviceGuardPassed || activity == null) { action(); return }
+        expectingExternal = true
+        activity.requireUnlock("Unlock ${settings.appName}") {
+            deviceGuardPassed = true
+            action()
+        }
+    }
+
+    /** Turn Sync This Device to iCloud on ([fromNow]: only new photos) or off. */
+    fun setDeviceSync(on: Boolean, fromNow: Boolean = true) {
+        setAutoUpload(on, fromNow)
+        if (on) toast(if (fromNow) "New photos and videos will be synced to iCloud" else "Everything here will be synced to iCloud")
+    }
+
+    /** Reads a file on this device (camera details for the info panel). */
+    fun openDeviceStream(uri: Uri): java.io.InputStream? =
+        runCatching { getApplication<Application>().contentResolver.openInputStream(uri) }.getOrNull()
+
+    /** Signed in to iCloud (here, or in the app's other window). */
+    val signedIn: Boolean get() = graph.auth.isSignedIn
+
+    /**
+     * Ask before deleting these from the device ourselves? Android asks for things in its media list
+     * (unless the app may manage media); files in added folders go for good, so always ask.
+     */
+    fun deviceNeedsOwnConfirm(assets: List<Asset>): Boolean =
+        assets.any { !io.github.drtron1c.cloudphotos.photos.DeviceMedia.isMediaStore(it) } ||
+            (settings.confirmDelete && io.github.drtron1c.cloudphotos.photos.DeviceMedia.canManageMedia(getApplication()))
+
+    /** Puts the "Photos" shortcut on the home screen (the home screen asks to confirm). */
+    fun pinPhotosShortcut() {
+        val app = getApplication<Application>()
+        val name = settings.photosShortcutName.trim().ifEmpty { "Photos" }
+        if (!io.github.drtron1c.cloudphotos.settings.PhotosShortcut.canPin(app)) {
+            toast("Your home screen doesn't allow adding shortcuts")
+            return
+        }
+        expectingExternal = true
+        val ok = io.github.drtron1c.cloudphotos.settings.PhotosShortcut.pin(app, name)
+        toast(
+            if (!ok) "Your home screen doesn't allow adding shortcuts"
+            else "If nothing appears, allow “Home screen shortcuts” for Cloud Photos in Android settings",
+        )
+    }
+
+    /** New name or picture for the "Photos" shortcut: the one on the home screen (and its window) follow. */
+    fun photosShortcutChanged() {
+        io.github.drtron1c.cloudphotos.settings.PhotosShortcut.update(getApplication(), settings.photosShortcutName.trim().ifEmpty { "Photos" })
+        identityVersion++
+    }
+
+    /** One-off list of the given items (Slideshow of what's selected on this device). */
+    fun deviceSelectionList(assets: List<Asset>): MediaList {
+        val spec = AlbumSpec("device:selection", "Selected", AlbumKind.Device, "", "", filterJson = null, icon = "device")
+        val key = "device:selection#" + System.nanoTime()
+        val fixed = assets.sortedBy { it.date }
+        val list = io.github.drtron1c.cloudphotos.photos.DeviceList(key, spec, viewModelScope, { }) { fixed }
+        list.start()
+        lists[key] = list
+        return list
+    }
+
     fun onBackgrounded() {
         if (expectingExternal) {
             expectingExternal = false
             return
         }
-        if (settings.lockApp) locked = true
+        if (lockOn) locked = true
+        deviceGuardPassed = false
     }
 }
 

@@ -81,6 +81,23 @@ shot 6b-after-tile-and-keys
 adb shell wm size 1600x2560; adb shell wm density 320; sleep 5; shot 6c-tablet
 adb shell wm size reset; adb shell wm density reset; sleep 4
 
+# The "Photos" home-screen shortcut's window: straight onto the photos on this device, no sign-in.
+# First without access to photos (it asks), then with it.
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell am start -n $PKG/.ui.DevicePhotosActivity > $OUT/photos-window.txt 2>&1; sleep 6
+shot 6d-photos-window
+adb shell dumpsys activity activities | grep -E "topResumedActivity" | head -2 >> $OUT/photos-window.txt
+adb shell pm grant $PKG android.permission.READ_MEDIA_IMAGES >> $OUT/photos-window.txt 2>&1
+adb shell pm grant $PKG android.permission.READ_MEDIA_VIDEO >> $OUT/photos-window.txt 2>&1
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell am start -n $PKG/.ui.DevicePhotosActivity >> $OUT/photos-window.txt 2>&1; sleep 5
+shot 6e-photos-window-allowed
+# Its own entry in recent apps, next to Cloud Photos.
+adb shell dumpsys activity recents | grep -E "realActivity|affinity" | head -8 >> $OUT/photos-window.txt
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell pm revoke $PKG android.permission.READ_MEDIA_IMAGES > /dev/null 2>&1
+adb shell pm revoke $PKG android.permission.READ_MEDIA_VIDEO > /dev/null 2>&1
+
 # Companion app made from the template (name "AAA My Photos", teal picture): install, open, and
 # check it shows in the app drawer and opens Cloud Photos.
 COMP=app/build/launcher-test/CustomLauncher.apk

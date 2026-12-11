@@ -10,4 +10,11 @@
         <item name="android:windowSplashScreenBackground">@color/splash_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
     </style>
+
+    <!-- The "Photos" home-screen shortcut: no launch picture — just the background, then the photos. -->
+    <style name="Theme.CloudPhotos.Photos" parent="Theme.CloudPhotos">
+        <item name="android:windowSplashScreenBackground">@color/window_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
 </resources>

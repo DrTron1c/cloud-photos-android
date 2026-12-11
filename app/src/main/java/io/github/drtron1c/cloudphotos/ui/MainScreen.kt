@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -112,8 +113,10 @@ fun AppRoot(vm: MainViewModel) {
         }
     }
     Box(Modifier.fillMaxSize()) {
+        // The "Photos" home-screen shortcut: straight onto what's on this device, no sign-in screens.
+        if (vm.deviceOnly) MainScreen(vm)
         // Each stage of opening the app fades into the next; the launch screen opens out into your library.
-        AnimatedContent(
+        else AnimatedContent(
             targetState = phaseKind(vm.phase),
             transitionSpec = {
                 if (targetState == "ready") {
@@ -137,15 +140,17 @@ fun AppRoot(vm: MainViewModel) {
                 null -> Unit
             }
         }
-        VpnBanner(vm, vpnState, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (vm.phase == Phase.Ready) 60.dp else 6.dp))
-        if (vm.locked && vm.settings.lockApp) {
+        if (!vm.deviceOnly) VpnBanner(vm, vpnState, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (vm.phase == Phase.Ready) 60.dp else 6.dp))
+        if (vm.locked && vm.lockOn) {
+            // The app's own lock — or, for the "Photos" shortcut, its "Require Fingerprint".
+            val name = if (vm.deviceOnly) vm.settings.photosShortcutName.trim().ifEmpty { "Photos" } else vm.settings.appName
             val unlock = {
                 if (activity != null) {
                     vm.expectingExternal = true
-                    activity.requireUnlock("Unlock ${vm.settings.appName}") { vm.unlock() }
+                    activity.requireUnlock("Unlock $name") { vm.unlock() }
                 } else vm.unlock()
             }
-            LockScreen(vm.settings.appName, onUnlock = unlock)
+            LockScreen(name, onUnlock = unlock)
             LaunchedEffect(Unit) { unlock() }
         }
     }
@@ -175,11 +180,12 @@ fun MainScreen(vm: MainViewModel) {
         backDrag.amount.snapTo(0f)
         backDrag.target = null
     }
-    BackHandler(enabled = vm.stack.isEmpty() && vm.tab != Tab.Library) { vm.selectTab(Tab.Library) }
+    BackHandler(enabled = !vm.deviceOnly && vm.stack.isEmpty() && vm.tab != Tab.Library) { vm.selectTab(Tab.Library) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().dropToUpload(vm)) {
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (vm.deviceOnly) Modifier else Modifier.dropToUpload(vm))) {
         // Big screens (tablets, landscape foldables): a sidebar like iPad, and photos open next to the grid.
-        val wide = maxWidth >= 800.dp && s.sidebar
+        // (The "Photos" shortcut is just the photos on this device: no sidebar or tabs.)
+        val wide = !vm.deviceOnly && maxWidth >= 800.dp && s.sidebar
         val firstFull = vm.stack.indexOfFirst { it.fullScreen }
         val split = wide && s.splitViewer && maxWidth >= 900.dp && firstFull >= 0 && vm.stack[firstFull] is Route.Viewer
         vm.splitActive = split
@@ -187,7 +193,7 @@ fun MainScreen(vm: MainViewModel) {
         val viewerW = if (split) maxWidth * 0.58f else 0.dp
         val contentW = maxWidth - sidebarW - viewerW
         val inContent = if (firstFull < 0) vm.stack.size else firstFull
-        val noTabBar = wide || split
+        val noTabBar = wide || split || vm.deviceOnly
 
         // Everything is the backdrop for the banners' glass; the tabs are the tab bar's backdrop.
         GlassHost(Modifier.fillMaxSize().background(p.background), content = {
@@ -203,6 +209,9 @@ fun MainScreen(vm: MainViewModel) {
                             back = backDrag,
                             base = {
                                 GlassHost(Modifier.fillMaxSize(), content = {
+                                    if (vm.deviceOnly) {
+                                        CompositionLocalProvider(LocalScreenStart provides remember { ScreenEntrance(System.nanoTime()) }) { DeviceTab(vm) }
+                                    } else
                                     // Switching tabs cross-fades.
                                     Crossfade(targetState = vm.tab, animationSpec = tween(220, easing = Motion.IosEase), label = "tab") { tab ->
                                         val shownAt = remember(tab) { ScreenEntrance(System.nanoTime()) }
@@ -212,12 +221,13 @@ fun MainScreen(vm: MainViewModel) {
                                                 Tab.Library -> LibraryTab(vm, onUploadClick = pickToUpload)
                                                 Tab.Albums -> AlbumsTab(vm)
                                                 Tab.Search -> SearchTab(vm)
+                                                Tab.Device -> DeviceTab(vm)
                                             }
                                           }
                                         }
                                     }
                                 }) {
-                                    if (!noTabBar && !(vm.tab == Tab.Library && vm.librarySelecting)) {
+                                    if (!noTabBar && !((vm.tab == Tab.Library || vm.tab == Tab.Device) && vm.librarySelecting)) {
                                         TabBar(vm, navBottom, Modifier.align(Alignment.BottomCenter))
                                     }
                                 }
@@ -255,7 +265,7 @@ fun MainScreen(vm: MainViewModel) {
             }
         }) {
             // Liquid Glass banners at the top: update available / what's new / VPN.
-            Column(
+            if (!vm.deviceOnly) Column(
                 Modifier.align(Alignment.TopCenter).padding(top = statusTop + 6.dp).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -281,7 +291,7 @@ fun MainScreen(vm: MainViewModel) {
                 }
             }
 
-            if (vm.offlineMode && vm.stack.isEmpty()) {
+            if (vm.offlineMode && vm.stack.isEmpty() && vm.tab != Tab.Device) {
                 Row(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -354,6 +364,7 @@ fun MainScreen(vm: MainViewModel) {
     ExtendWallpaperHost(vm)
     StickersHost(vm)
     ExportFlow(vm)
+    DeviceRequestHost(vm)
 }
 
 /** One screen of the navigation stack. */
@@ -400,6 +411,7 @@ private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean,
             Route.Similar -> SimilarScreen(vm) { back() }
             Route.Trips -> TripsScreen(vm) { back() }
             Route.Import -> ImportScreen(vm) { back() }
+            Route.DeviceSettings -> DeviceSettingsScreen(vm) { back() }
         }
     }
     }
@@ -415,7 +427,7 @@ private fun AlbumGrid(vm: MainViewModel, list: MediaList, level: Int, covered: B
     val sharedPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         shared?.let { vm.postToShared(it, uris) }
     }
-    val canKeepOffline = !vm.offlineMode && spec.kind != AlbumKind.Virtual &&
+    val canKeepOffline = !vm.offlineMode && spec.kind != AlbumKind.Virtual && spec.kind != AlbumKind.Device &&
         spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted && spec.kind != AlbumKind.Library
     // One of your albums: Sort, Filter, Rename, Move to Folder, Delete.
     val album = vm.userAlbumOf(list)
@@ -481,7 +493,8 @@ private fun AlbumGrid(vm: MainViewModel, list: MediaList, level: Int, covered: B
                         if (vm.albumFolders.isNotEmpty()) IosMenuItem("Move to Folder…", Icons.Outlined.DriveFileMove) { menu = false; moving = true }
                         IosMenuItem("Delete Album", Icons.Outlined.Delete, destructive = true) { menu = false; deleting = true }
                     }
-                    if (!vm.offlineMode && list.count > 0) {
+                    // Never for Hidden: exported copies would show up in galleries.
+                    if ((!vm.offlineMode || spec.isDevice) && list.count > 0 && spec.kind != AlbumKind.Hidden && !spec.isDeviceBin) {
                         IosMenuGap()
                         IosMenuItem("Export All…", Icons.Outlined.FolderOpen) { menu = false; vm.exportAll(list) }
                     }
@@ -491,7 +504,7 @@ private fun AlbumGrid(vm: MainViewModel, list: MediaList, level: Int, covered: B
                             menu = false; vm.setOffline(spec, !kept)
                         }
                     }
-                    if (!vm.offlineMode) IosMenuItem("Refresh", Icons.Outlined.Refresh) { menu = false; list.refresh() }
+                    if (!vm.offlineMode || spec.isDevice) IosMenuItem("Refresh", Icons.Outlined.Refresh) { menu = false; if (spec.isDevice) vm.refreshDevice() else list.refresh() }
                 }
                 IosConfirm(
                     expanded = deleting, onDismiss = { deleting = false },
@@ -510,8 +523,8 @@ private fun TabBar(vm: MainViewModel, navBottom: Dp, modifier: Modifier) {
     val p = LocalPalette.current
     val glass = LocalGlassEnabled.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // Like iOS 26: Library and Collections share one floating bar; Search is its own round button beside it.
-    val tabs = listOf(Tab.Library to Icons.Filled.PhotoLibrary, Tab.Albums to Icons.Filled.Collections)
+    // Like iOS 26: Library, Collections (and On Device) share one floating bar; Search is its own round button beside it.
+    val tabs = listOf(Tab.Library to Icons.Filled.PhotoLibrary, Tab.Albums to Icons.Filled.Collections, Tab.Device to Icons.Filled.PermMedia)
     val index = tabs.indexOfFirst { it.first == vm.tab }
     // The selection capsule glides to the tab you pick, with a little overshoot (and fades while Search is open).
     val slot by androidx.compose.animation.core.animateFloatAsState(
@@ -573,6 +586,7 @@ fun tabTitle(tab: Tab): String = when (tab) {
     Tab.Library -> "Library"
     Tab.Albums -> "Collections"
     Tab.Search -> "Search"
+    Tab.Device -> "On Device"
 }
 
 @Composable

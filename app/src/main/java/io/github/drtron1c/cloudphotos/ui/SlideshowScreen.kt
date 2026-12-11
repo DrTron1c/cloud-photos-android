@@ -403,7 +403,8 @@ fun SlideshowScreen(
                     options = false
                     vm.saveSlideshowVideo(list, order, musicChoice, s.slideshowSeconds, kenBurns = theme == "kenburns", memory?.title ?: list.spec.title)
                 },
-                saveAllowed = list.spec.kind != io.github.drtron1c.cloudphotos.photos.AlbumKind.Hidden && list.spec.kind != io.github.drtron1c.cloudphotos.photos.AlbumKind.Deleted,
+                // The "Photos" shortcut doesn't sign in to iCloud, where saved videos go.
+                saveAllowed = list.spec.kind != io.github.drtron1c.cloudphotos.photos.AlbumKind.Hidden && list.spec.kind != io.github.drtron1c.cloudphotos.photos.AlbumKind.Deleted && !vm.deviceOnly,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 16.dp, start = 16.dp, end = 16.dp),
             ) { options = false }
         }

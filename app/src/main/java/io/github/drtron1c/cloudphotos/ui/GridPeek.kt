@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -119,11 +121,12 @@ internal fun GridPeek(vm: MainViewModel, list: MediaList, peek: Peek, onDismiss:
                 Column(Modifier.fillMaxWidth().heightIn(max = menuMaxH).padding(vertical = 6.dp)) {
                     val word = if (a.isVideo) "Video" else "Photo"
                     when (val q = asking) {
-                        "hide", "delete", "forever" -> {
+                        "hide", "delete", "forever", "devdelete" -> {
                             Text(
                                 when (q) {
                                     "hide" -> "This ${word.lowercase()} will be hidden, but can be found in the Hidden album."
                                     "delete" -> "This ${word.lowercase()} will be deleted from iCloud Photos on all your devices. It will be in Recently Deleted for 30 days."
+                                    "devdelete" -> deviceDeleteMessage(listOf(a))
                                     else -> "This ${word.lowercase()} will be deleted permanently. This action can't be undone."
                                 },
                                 color = p.secondaryLabel, fontSize = 13.sp, textAlign = TextAlign.Center,
@@ -136,6 +139,7 @@ internal fun GridPeek(vm: MainViewModel, list: MediaList, peek: Peek, onDismiss:
                                     when (q) {
                                         "hide" -> vm.setHidden(listOf(a), true)
                                         "delete" -> vm.delete(listOf(a))
+                                        "devdelete" -> vm.deviceDelete(listOf(a))
                                         else -> vm.deleteForever(listOf(a))
                                     }
                                 },
@@ -145,7 +149,29 @@ internal fun GridPeek(vm: MainViewModel, list: MediaList, peek: Peek, onDismiss:
                             }
                         }
                         else -> {
-                            if (kind == AlbumKind.Deleted) {
+                            if (list.spec.isDeviceBin) {
+                                // This device's bin: Android asks before either.
+                                IosMenuItem("Recover", Icons.Outlined.Restore) { onDismiss(); vm.deviceRecover(listOf(a)) }
+                                IosMenuGap()
+                                IosMenuItem("Delete", Icons.Outlined.Delete, destructive = true) { onDismiss(); vm.deviceDeleteForever(listOf(a)) }
+                            } else if (list.spec.isDevice) {
+                                // On this device: nothing here touches iCloud except Upload to iCloud.
+                                val activity = context.findActivity() as? androidx.fragment.app.FragmentActivity
+                                IosMenuItem("Copy", Icons.Outlined.ContentCopy) { onDismiss(); vm.copyToClipboard(a) }
+                                IosMenuItem("Share…", Icons.Outlined.IosShare) { onDismiss(); vm.share(listOf(a)) { context.startActivity(it) } }
+                                IosMenuItem("Share Options…", Icons.Outlined.Tune) { onDismiss(); vm.shareOptionsFor = listOf(a) }
+                                if (io.github.drtron1c.cloudphotos.photos.DeviceMedia.isMediaStore(a)) {
+                                    IosMenuItem(if (a.isFavorite) "Unfavourite" else "Favourite", if (a.isFavorite) Icons.Outlined.FavoriteBorder else Icons.Filled.Favorite) {
+                                        onDismiss(); vm.deviceSetFavourite(listOf(a), !a.isFavorite)
+                                    }
+                                }
+                                if (vm.deviceInCloud(a)) IosMenuItem("In iCloud", Icons.Outlined.CloudDone, checked = true) { onDismiss() }
+                                else IosMenuItem("Upload to iCloud", Icons.Outlined.CloudUpload) { onDismiss(); vm.deviceGuard(activity) { vm.uploadToICloud(listOf(a)) } }
+                                IosMenuGap()
+                                IosMenuItem("Delete", Icons.Outlined.Delete, destructive = true) {
+                                    if (vm.deviceNeedsOwnConfirm(listOf(a))) asking = "devdelete" else { onDismiss(); vm.deviceDelete(listOf(a)) }
+                                }
+                            } else if (kind == AlbumKind.Deleted) {
                                 IosMenuItem("Recover", Icons.Outlined.Restore) { onDismiss(); vm.recover(listOf(a)) }
                                 IosMenuGap()
                                 IosMenuItem("Delete", Icons.Outlined.Delete, destructive = true) { asking = "forever" }

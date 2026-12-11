@@ -6,6 +6,8 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
+    <!-- The "Photos" shortcut's window: opens straight onto the photos, no launch picture. -->
+    <style name="Theme.CloudPhotos.Photos" parent="Theme.CloudPhotos" />
     <color name="window_bg">#FFFFFFFF</color>
     <color name="icon_bg">#FFFFFFFF</color>
     <!-- Matches LaunchColors.flatLight / flatDark in LaunchScreen.kt. -->

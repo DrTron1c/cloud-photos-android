@@ -220,7 +220,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Divider()
                 ToggleRow("Favourite hearts", "Mark favourites in the grid", s.showFavouriteBadges) { s.showFavouriteBadges = it }
                 Divider()
-                Segmented("Open app on", listOf("library" to "Library", "albums" to "Collections", "search" to "Search"), s.startTab) { s.startTab = it }
+                Segmented("Open app on", listOf("library" to "Library", "albums" to "Collections", "device" to "On Device", "search" to "Search"), s.startTab) { s.startTab = it }
                 Divider()
                 Segmented("Library view", listOf("years" to "Years", "months" to "Months", "all" to "All"), s.libraryView.let { if (it == "days") "all" else it }) { s.libraryView = it }
                 Divider()
@@ -367,11 +367,20 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
             Footer("Long-press your home screen → Widgets → Cloud Photos to add it. It changes photo every few hours. Featured Photos and Memories are picked on this device; Hidden and Recently Deleted photos never appear.")
 
-            // ---------- Auto-upload ----------
-            Group("Upload from this device") {
+            // ---------- On This Device ----------
+            Group("On This Device") {
+                ValueRow(
+                    "Folders, Sync & Photos Shortcut",
+                    if (vm.deviceSources.allFolders) "All Folders" else "${vm.deviceSources.folders.size + vm.deviceSources.trees.size} chosen",
+                ) { vm.open(Route.DeviceSettings) }
+            }
+            Footer("The photos and videos on this device, in their own tab — which folders show, syncing them to iCloud, and a “Photos” icon for your home screen.")
+
+            // ---------- Auto-upload (Sync This Device to iCloud) ----------
+            Group("Sync This Device to iCloud") {
                 ToggleRow(
-                    "Upload new photos & videos",
-                    "Add photos taken on this device to iCloud Photos automatically",
+                    "Sync This Device to iCloud",
+                    "Upload photos and videos on this device to iCloud Photos automatically (off unless you turn it on)",
                     s.autoUpload,
                     enabled = vm.canUpload || s.autoUpload,
                 ) { on ->
@@ -400,7 +409,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            Footer("Photos you saved from iCloud with this app are never uploaded again.")
+            Footer("Only the folders On This Device shows are synced. Photos you saved from iCloud with this app are never uploaded again.")
 
             // ---------- Offline ----------
             Group("Available offline") {
@@ -684,8 +693,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
         ) { vm.setDns(it); dialog = null }
         "autoupload" -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("Upload which photos?") },
-            text = { Text("Upload only photos and videos taken from now on, or everything already on this device too? Items already in iCloud are skipped.") },
+            title = { Text("Sync which photos?") },
+            text = { Text("Sync only photos and videos taken from now on, or everything already on this device too? Items already in iCloud are skipped.") },
             confirmButton = { TextButton(onClick = { vm.setAutoUpload(true, fromNow = true); dialog = null }) { Text("From Now On") } },
             dismissButton = { TextButton(onClick = { vm.setAutoUpload(true, fromNow = false); dialog = null }) { Text("Everything") } },
         )

@@ -470,7 +470,7 @@ fun IconPreview(icon: Bitmap?, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun CropBox(src: Bitmap, zoom: Float, offset: Offset, onSize: (Float) -> Unit, onChange: (Float, Offset) -> Unit) {
+internal fun CropBox(src: Bitmap, zoom: Float, offset: Offset, onSize: (Float) -> Unit, onChange: (Float, Offset) -> Unit) {
     val p = LocalPalette.current
     val img = remember(src) { src.asImageBitmap() }
     var z by remember { mutableFloatStateOf(zoom) }

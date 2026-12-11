@@ -1,5 +1,14 @@
 # Cloud Photos change log
 
+## Build 35 · On This Device, and a Photos icon for your home screen
+- **On This Device** — a new tab (and sidebar item) with the photos and videos on this device, in the same grid and viewer as your library: pinch, select, swipe, zoom, play, Live Text and Info. They're read on this device only.
+- **Your folders** — the folder button at the top shows All Folders or one folder. ••• › Folders, Sync & Shortcut (or Settings › On This Device) chooses which folders show: every one, or only the ones you tick — and Add Folder… adds any other folder (an SD card, a USB drive, even folders other galleries skip). Add as many as you like, and remove them again.
+- **Upload to iCloud** — select photos and videos (or open one) and tap the cloud to send just those to iCloud Photos. They go up in the background. Ones already in iCloud show a small cloud.
+- **Sync This Device to iCloud** — off until you turn it on (••• › Sync to iCloud, or Settings). Then new photos and videos — or everything already here — from the folders On This Device shows are uploaded in the background. Turn it off at any time.
+- **Favourite, Delete and Recently Deleted** — Android's own favourites, and its bin (kept 30 days; Recover or Delete from ••• › Recently Deleted). Android asks before changing files unless you allow Media management.
+- **A "Photos" icon for your home screen** — Settings › On This Device › Add to Home Screen. It opens straight onto the photos on this device, in a window of its own, with no waiting for iCloud. Choose its name and picture (any picture on your device, framed with pinch and drag), and turn on Require Fingerprint to ask for your fingerprint, face or PIN every time it opens. It can't reach your iCloud library or Settings.
+- **Hidden stays hidden** — Save to Device, Export and Save Frame to Device are never offered for Hidden photos and videos (a copy on the device would show up in galleries, and in On This Device).
+
 ## Build 34 · Memories, slideshows, search, sharing, wallpapers and iPad
 - **Memories you can change** — touch and hold a memory (or ••• while it plays): Favourite, Edit Title, Save Video, Remove from Memory and Delete Memory. Favourites have their own section. Settings › Memories: Show Holiday Events (Christmas, New Year's Eve, Halloween), Show Featured Content and Reset Suggested Memories.
 - **Create Memory** — Memories › +: describe it ("beach days summer 2025", "Christmas last year", someone's name) and it's put together from your library with the same on-device search. Hidden and Recently Deleted photos are never used.

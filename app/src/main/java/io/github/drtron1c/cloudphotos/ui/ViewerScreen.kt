@@ -62,6 +62,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Public
@@ -357,6 +359,10 @@ fun ViewerScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val online = !vm.offlineMode
     val editable = spec.editable && online
+    // On this device (the On This Device tab): its own actions, works offline, nothing touches iCloud
+    // but Upload to iCloud.
+    val device = spec.isDevice
+    val deviceActivity = context.findActivity() as? androidx.fragment.app.FragmentActivity
 
     // A hardware keyboard drives the viewer, not a search field left focused underneath.
     LaunchedEffect(Unit) { runCatching { focus.clearFocus(force = true) } }
@@ -385,7 +391,7 @@ fun ViewerScreen(
         // A long-press never brings up "Reading text…": if the text is still being read, the word
         // you pressed is selected the moment it's ready. (A Live Photo plays if there's no text.)
         val quiet = fromLongPress && (vm.textReaderReady || a.isLive)
-        vm.readText(a, quiet = quiet, private = isPrivate(a)) { layout ->
+        vm.readText(a, quiet = quiet, privateAsk = isPrivate(a)) { layout ->
             when {
                 layout != null && layout.lines.isNotEmpty() -> textRequest = TextRequest(a.id, layout, point)
                 fromLongPress && a.isLive -> if (vm.liveEffect(a.id) == LiveEffect.Live) liveTrigger++
@@ -443,14 +449,18 @@ fun ViewerScreen(
             a == null -> false
             e.ctrl && code == KeyEvent.KEYCODE_C -> { vm.copyToClipboard(a); true }
             e.ctrl && e.isShiftPressed && code == KeyEvent.KEYCODE_S -> { vm.share(listOf(a)) { context.startActivity(it) }; true }
-            e.ctrl && code == KeyEvent.KEYCODE_S -> { if (online) vm.saveToDevice(listOf(a)); true }
+            e.ctrl && code == KeyEvent.KEYCODE_S -> { if (online && !device) vm.saveToDevice(listOf(a)); true }
             e.ctrl && code == KeyEvent.KEYCODE_ENTER -> { vm.open(Route.Slideshow(list.key, pager.currentPage)); true }
             !e.plain -> false
             code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_P || code == KeyEvent.KEYCODE_M -> {
                 if (a.isVideo || a.isGif) videoKey?.invoke(code) ?: false
                 else if (code == KeyEvent.KEYCODE_SPACE) { if (a.isLive) liveTrigger++ else chrome = !chrome; true } else false
             }
-            code == KeyEvent.KEYCODE_F || code == KeyEvent.KEYCODE_PERIOD -> { if (editable) vm.toggleFavorite(a); true }
+            code == KeyEvent.KEYCODE_F || code == KeyEvent.KEYCODE_PERIOD -> {
+                if (editable) vm.toggleFavorite(a)
+                else if (device && !spec.isDeviceBin && io.github.drtron1c.cloudphotos.photos.DeviceMedia.isMediaStore(a)) vm.deviceSetFavourite(listOf(a), !a.isFavorite)
+                true
+            }
             code == KeyEvent.KEYCODE_I -> { animateInfo(!infoTarget); true }
             code == KeyEvent.KEYCODE_E -> {
                 // Never for Hidden: edits are saved as a new copy, which would turn up in the library.
@@ -466,6 +476,8 @@ fun ViewerScreen(
                 if (editable && spec.kind != AlbumKind.Deleted) {
                     // The question comes from the Delete button, so that's put on screen first.
                     if (s.confirmDelete) { chrome = true; animateInfo(false); confirmDelete = true } else vm.delete(listOf(a))
+                } else if (device && !spec.isDeviceBin) {
+                    if (vm.deviceNeedsOwnConfirm(listOf(a))) { chrome = true; animateInfo(false); confirmDelete = true } else vm.deviceDelete(listOf(a))
                 }
                 true
             }
@@ -920,6 +932,55 @@ fun ViewerScreen(
             }
         }
         val bar: ViewerBar = when {
+            // This device's bin: Delete for good or Recover (Android asks first for either).
+            device && spec.isDeviceBin -> ViewerBar(null, null) {
+                TextButton(onClick = { current?.let { vm.deviceDeleteForever(listOf(it)) } }, enabled = enabled) {
+                    Text("Delete", fontSize = 17.sp, color = p.destructive)
+                }
+                current?.daysLeft()?.let { d ->
+                    Text(if (d == 1) "1 day" else "$d days", color = p.secondaryLabel, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                }
+                TextButton(onClick = { current?.let { vm.deviceRecover(listOf(it)) } }, enabled = enabled) {
+                    Text("Recover", fontSize = 17.sp)
+                }
+                infoButton()
+            }
+            // On this device: Share · Favourite, Info, Upload to iCloud · Delete (to Android's bin).
+            device -> ViewerBar(
+                leading = shareButton,
+                trailing = {
+                    Box {
+                        IconButton(onClick = {
+                            val a = current ?: return@IconButton
+                            if (vm.deviceNeedsOwnConfirm(listOf(a))) confirmDelete = true else vm.deviceDelete(listOf(a))
+                        }, enabled = enabled) {
+                            Icon(Icons.Outlined.Delete, "Delete", tint = p.label)
+                        }
+                        val a = current
+                        IosConfirm(
+                            expanded = confirmDelete && a != null,
+                            onDismiss = { confirmDelete = false },
+                            message = deviceDeleteMessage(listOfNotNull(a)),
+                            action = if (a?.isVideo == true) "Delete Video" else "Delete Photo",
+                        ) { a?.let { vm.deviceDelete(listOf(it)) } }
+                    }
+                },
+            ) {
+                val a = current
+                if (a != null && io.github.drtron1c.cloudphotos.photos.DeviceMedia.isMediaStore(a)) {
+                    IconButton(onClick = { vm.deviceSetFavourite(listOf(a), !a.isFavorite) }, enabled = enabled) {
+                        HeartIcon(on = a.isFavorite, key = a.id, tint = p.label)
+                    }
+                }
+                infoButton()
+                val inCloud = a != null && vm.deviceInCloud(a)
+                IconButton(onClick = {
+                    val item = current ?: return@IconButton
+                    if (inCloud) vm.toast("Already in iCloud") else vm.deviceGuard(deviceActivity) { vm.uploadToICloud(listOf(item)) }
+                }, enabled = enabled) {
+                    Icon(if (inCloud) Icons.Outlined.CloudDone else Icons.Outlined.CloudUpload, if (inCloud) "In iCloud" else "Upload to iCloud", tint = p.label)
+                }
+            }
             !online -> ViewerBar(null, null) { infoButton() }
             sharedAlbum != null -> ViewerBar(shareButton, null) {
                 val liked = comments?.any { it.isLike && it.byMe } == true && commentsFor == current?.id
@@ -991,7 +1052,10 @@ fun ViewerScreen(
                 val video = a.isVideo
                 val photo = !a.isVideo && !a.isGif
                 IosMenuItem("Copy", Icons.Outlined.ContentCopy) { menu = false; vm.copyToClipboard(a) }
-                if (online) IosMenuItem("Share Options…", Icons.Outlined.IosShare) { menu = false; vm.shareOptionsFor = listOf(a) }
+                if (online || device) IosMenuItem("Share Options…", Icons.Outlined.IosShare) { menu = false; vm.shareOptionsFor = listOf(a) }
+                if (device && !spec.isDeviceBin && !vm.deviceInCloud(a)) {
+                    IosMenuItem("Upload to iCloud", Icons.Outlined.CloudUpload) { menu = false; vm.deviceGuard(deviceActivity) { vm.uploadToICloud(listOf(a)) } }
+                }
                 // Never for Hidden or Recently Deleted: the copy would turn up in the library.
                 if (editable && !isPrivate(a) && spec.kind != AlbumKind.Hidden && spec.kind != AlbumKind.Deleted &&
                     io.github.drtron1c.cloudphotos.photos.Uniquify.supports(a.currentFilename)
@@ -1032,11 +1096,11 @@ fun ViewerScreen(
                 if (editable && photo && vm.copiedEdits != null) {
                     IosMenuItem("Paste Edits", Icons.Outlined.ContentPaste) { menu = false; vm.pasteEdits(listOf(a)) }
                 }
-                if (spec.key != AlbumSpec.LIBRARY.key && online && !isPrivate(a)) {
+                if (spec.key != AlbumSpec.LIBRARY.key && online && !isPrivate(a) && !device) {
                     IosMenuItem("Show in All Photos", Icons.Outlined.PhotoLibrary) { menu = false; vm.showInAllPhotos(a) }
                 }
                 // iPad: this photo in a window of its own (split screen or floating).
-                if (online && !isPrivate(a) && !inSplit && contentWidthDp() >= 600) {
+                if (online && !isPrivate(a) && !device && !inSplit && contentWidthDp() >= 600) {
                     IosMenuItem("Open in New Window", Icons.Outlined.OpenInNew) { menu = false; openInNewWindow(context, a.id) }
                 }
                 if (a.latitude != null && a.longitude != null) {
@@ -1055,14 +1119,16 @@ fun ViewerScreen(
                 if (video && h != null) {
                     IosMenuItem("Playback Speed", Icons.Outlined.Speed) { menu = false; speedMenu = true }
                     IosMenuItem("Picture in Picture", Icons.Outlined.PictureInPictureAlt) { menu = false; h.player.playWhenReady = true; vm.enterPip() }
-                    IosMenuItem("Save Frame to Device", Icons.Outlined.PhotoCamera) { menu = false; h.saveFrame(false) }
-                    if (vm.canUpload) IosMenuItem("Save Frame as Photo", Icons.Outlined.AddPhotoAlternate) { menu = false; h.saveFrame(true) }
+                    // Never from Hidden: the frame would turn up in every gallery.
+                    if (spec.kind != AlbumKind.Hidden && !a.isHidden) IosMenuItem("Save Frame to Device", Icons.Outlined.PhotoCamera) { menu = false; h.saveFrame(false) }
+                    if (vm.canUpload && !vm.deviceOnly) IosMenuItem("Save Frame as Photo", Icons.Outlined.AddPhotoAlternate) { menu = false; h.saveFrame(true) }
                 }
                 IosMenuGap()
                 if (cast.casting) IosMenuItem("Stop Casting", Icons.Outlined.CastConnected) { menu = false; cast.stop() }
-                else IosMenuItem("Cast", Icons.Outlined.Cast) { menu = false; cast.cast(vm, a) }
-                if (online) IosMenuItem("Save to Device", Icons.Outlined.Download) { menu = false; vm.saveToDevice(listOf(a)) }
-                if (photo && online) {
+                else if (!device) IosMenuItem("Cast", Icons.Outlined.Cast) { menu = false; cast.cast(vm, a) }
+                // Never for Hidden: a copy on the device would turn up in every gallery.
+                if (online && !device && !a.isHidden && spec.kind != AlbumKind.Hidden) IosMenuItem("Save to Device", Icons.Outlined.Download) { menu = false; vm.saveToDevice(listOf(a)) }
+                if (photo && (online || device)) {
                     IosMenuItem("Use as Wallpaper", Icons.Outlined.Wallpaper) {
                         menu = false
                         // A photo that's a different shape from the screen can be extended to fit (as iOS 26 does).
@@ -1070,7 +1136,7 @@ fun ViewerScreen(
                     }
                     IosMenuItem("Print", Icons.Outlined.Print) { menu = false; context.findActivity()?.let { vm.print(a, it) } }
                 }
-                if (photo) IosMenuItem("Use as App Icon", Icons.Outlined.Apps) { menu = false; vm.useAsAppIcon(a) }
+                if (photo && !vm.deviceOnly) IosMenuItem("Use as App Icon", Icons.Outlined.Apps) { menu = false; vm.useAsAppIcon(a) }
             }
             val toHide = current
             IosConfirm(
@@ -2115,7 +2181,7 @@ private fun VideoControls(
                             leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) },
                             onClick = { more = false; onSaveFrame(false) },
                         )
-                        if (vm.canUpload) {
+                        if (vm.canUpload && !vm.deviceOnly) {
                             DropdownMenuItem(
                                 text = { Text("Save Frame as Photo") },
                                 leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) },
