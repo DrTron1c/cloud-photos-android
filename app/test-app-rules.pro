@@ -23,3 +23,5 @@
 -keep class androidx.exifinterface.** { *; }
 # The hidden-items test builds album lists directly.
 -keep class io.github.drtron1c.cloudphotos.photos.** { *; }
+# The device-gallery test loads thumbnails through the image library directly.
+-keep class coil3.** { *; }

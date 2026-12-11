@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -109,6 +111,7 @@ fun Pill(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (icon != null) Icon(icon, text, tint = fg, modifier = Modifier.size(20.dp))
+                if (icon != null && text != null) Spacer(Modifier.width(5.dp))
                 if (text != null) Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -125,6 +128,7 @@ fun Pill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, text, tint = fg, modifier = Modifier.size(20.dp))
+        if (icon != null && text != null) Spacer(Modifier.width(5.dp))
         if (text != null) Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
