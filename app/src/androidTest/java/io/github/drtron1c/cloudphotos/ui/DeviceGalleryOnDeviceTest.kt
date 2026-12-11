@@ -168,7 +168,7 @@ class DeviceGalleryOnDeviceTest {
         lateinit var vm: MainViewModel
         instr.runOnMainSync {
             vm = MainViewModel(ctx.applicationContext as Application)
-            vm.setDeviceSources(DeviceSources(allFolders = false, folders = setOf(a)))
+            vm.changeDeviceSources(DeviceSources(allFolders = false, folders = setOf(a)))
         }
         fun shownIds(spec: AlbumSpec): Set<String> {
             var got: Set<String>? = null

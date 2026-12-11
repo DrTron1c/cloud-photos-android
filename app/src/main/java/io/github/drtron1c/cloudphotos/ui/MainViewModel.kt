@@ -4297,7 +4297,7 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
         }
     }
 
-    fun setDeviceSources(next: io.github.drtron1c.cloudphotos.photos.DeviceSources) {
+    fun changeDeviceSources(next: io.github.drtron1c.cloudphotos.photos.DeviceSources) {
         deviceSources = next
         settings.deviceSources = next.encode()
         refreshDevice()
@@ -4312,7 +4312,7 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
         if (!ok) { toast("Couldn't keep access to that folder"); return }
         val s = deviceSources
         if (tree.toString() in s.trees) { toast("That folder is already added"); return }
-        setDeviceSources(s.copy(trees = s.trees + tree.toString()))
+        changeDeviceSources(s.copy(trees = s.trees + tree.toString()))
         toast("Folder added")
     }
 
@@ -4327,19 +4327,19 @@ class MainViewModel @JvmOverloads constructor(app: Application, val deviceOnly: 
         }
         val s = deviceSources
         if (settings.deviceFolder == io.github.drtron1c.cloudphotos.photos.DeviceFolders.treeKey(tree)) settings.deviceFolder = ""
-        setDeviceSources(s.copy(trees = s.trees - tree))
+        changeDeviceSources(s.copy(trees = s.trees - tree))
     }
 
     /** Folders: every one (on), or only the ones ticked (off — starting with all of today's ticked). */
     fun setDeviceAllFolders(on: Boolean) {
         val s = deviceSources
-        if (on) setDeviceSources(s.copy(allFolders = true))
-        else setDeviceSources(s.copy(allFolders = false, folders = s.folders.ifEmpty { deviceAllFolders.map { it.key }.toSet() }))
+        if (on) changeDeviceSources(s.copy(allFolders = true))
+        else changeDeviceSources(s.copy(allFolders = false, folders = s.folders.ifEmpty { deviceAllFolders.map { it.key }.toSet() }))
     }
 
     fun setDeviceFolderShown(key: String, shown: Boolean) {
         val s = deviceSources
-        setDeviceSources(s.copy(folders = if (shown) s.folders + key else s.folders - key))
+        changeDeviceSources(s.copy(folders = if (shown) s.folders + key else s.folders - key))
     }
 
     /** Whether this device item is already in iCloud (uploaded from here, or saved from iCloud). */
