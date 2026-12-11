@@ -1471,6 +1471,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /**
+     * Closes the screen [route] at stack position [i] — normally the top one. A screen underneath
+     * that closes itself (its album went away while you edit a photo above it) takes only itself,
+     * never the screen on top.
+     */
+    fun closeRoute(i: Int, route: Route) {
+        when {
+            i in stack.indices && stack[i] == route -> stack.removeAt(i)
+            else -> stack.lastIndexOf(route).takeIf { it >= 0 }?.let { stack.removeAt(it) }
+        }
+    }
+
     fun selectTab(t: Tab) {
         if (t == tab && t == Tab.Library) scrollToNewest++
         tab = t

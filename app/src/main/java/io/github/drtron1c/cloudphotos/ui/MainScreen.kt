@@ -358,8 +358,8 @@ fun MainScreen(vm: MainViewModel) {
 /** One screen of the navigation stack. */
 @Composable
 private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean, inSplit: Boolean = false, leaving: Boolean = false) {
-    // A screen on its way out can't navigate any more.
-    val back: () -> Unit = { if (!leaving) vm.back() }
+    // A screen on its way out can't navigate any more; one underneath closes only itself.
+    val back: () -> Unit = { if (!leaving) vm.closeRoute(i, route) }
     key(i, route) {
         when (route) {
             is Route.Grid -> {
