@@ -25,3 +25,5 @@
 -keep class io.github.drtron1c.cloudphotos.photos.** { *; }
 # The device-gallery test loads thumbnails through the image library directly.
 -keep class coil3.** { *; }
+# (A name Coil only uses on other platforms; on Android it's Context.)
+-dontwarn coil3.PlatformContext
