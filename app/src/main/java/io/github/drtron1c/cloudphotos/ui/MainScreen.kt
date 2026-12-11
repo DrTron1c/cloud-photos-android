@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -361,6 +362,9 @@ private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean,
     // A screen on its way out can't navigate any more; one underneath closes only itself.
     val back: () -> Unit = { if (!leaving) vm.closeRoute(i, route) }
     key(i, route) {
+    // Each screen takes every touch on it: a tap on an empty part of it (the editor's panel, a
+    // settings page) mustn't reach the screen underneath and open a photo there.
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final) } }) {
         when (route) {
             is Route.Grid -> {
                 val list = vm.listByKey(route.key)
@@ -397,6 +401,7 @@ private fun RouteView(vm: MainViewModel, i: Int, route: Route, covered: Boolean,
             Route.Trips -> TripsScreen(vm) { back() }
             Route.Import -> ImportScreen(vm) { back() }
         }
+    }
     }
 }
 
