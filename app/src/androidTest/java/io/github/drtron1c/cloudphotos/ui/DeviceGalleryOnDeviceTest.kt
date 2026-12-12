@@ -178,7 +178,8 @@ class DeviceGalleryOnDeviceTest {
             Thread.sleep(500)
             var newestTop = false
             instr.runOnMainSync { newestTop = vm.settings.newestOnTop }
-            val taken = items.sortedByDescending { it.asset.date }.map { it.asset.id }
+            // (Android can give pictures made in the same moment the same date; the newer one comes first then.)
+            val taken = items.map { it.asset }.sortedWith(compareByDescending<Asset> { it.date }.thenByDescending { it.id }).map { it.id }
             assertEquals(if (newestTop) taken else taken.reversed(), shown(vm, AlbumSpec.DEVICE, ids))
             // Years / Months cards: all five in this year's card.
             var periods: List<Period> = emptyList()
