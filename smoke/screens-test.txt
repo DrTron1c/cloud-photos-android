@@ -1,0 +1,99 @@
+INSTRUMENTATION_STATUS: class=io.github.drtron1c.cloudphotos.ui.ScreensOnDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+io.github.drtron1c.cloudphotos.ui.ScreensOnDeviceTest:
+INSTRUMENTATION_STATUS: test=photographTheMainScreens
+INSTRUMENTATION_STATUS_CODE: 1
+s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name color
+s_glBindAttribLocation: bind attrib 2 name localCoord
+ui-collections-light.png
+ui-collections-lower-light.png
+ui-collections-pin-menu.png
+ui-collections-pinned.png
+ui-library-all-light.png
+ui-library-filter-menu.png
+ui-library-months-light.png
+ui-library-peek.png
+ui-library-years-light.png
+ui-search-light.png
+ui-viewer-burst-keep.png
+ui-viewer-burst-picker.png
+ui-viewer-burst.png
+ui-viewer-delete-confirm.png
+ui-viewer-frames-after-light.png
+ui-viewer-frames-held-light.png
+ui-viewer-frames-light.png
+ui-viewer-full-light.png
+ui-viewer-hide-confirm.png
+ui-viewer-info-light.png
+ui-viewer-light.png
+ui-viewer-live-light.png
+ui-viewer-menu-light.png
+ui-viewer-pinch.png
+ui-viewer-pull.png
+ui-viewer-qr.png
+ui-viewer-strip-light.png
+ui-viewer-video-light.png
+12-12 03:50:55.975  7357  7357 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-12 03:54:03.316  7395  7426 I CompanionTest: VIEWER rotated-phone-bigger space 420x260 video 288x512 expected 146x260 got 146x260 at 137,0
+12-12 03:54:25.458  7395  7426 I CompanionTest: VIEWER cropped magenta per capture [0, 0, 0, 0, 0, 0, 0, 0]
+12-12 03:54:31.752  7395  7426 I CompanionTest: VIEWER landscape-portrait space 600x1100 video 512x288 expected 600x337 got 600x338 at 0,380
+12-12 03:54:38.949  7395  7426 I CompanionTest: VIEWER control magenta per capture [0, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000, 188000]
+12-12 03:54:44.641  7395  7426 I CompanionTest: VIEWER rotated-phone-landscape space 1000x620 video 288x512 expected 348x620 got 349x620 at 326,0
+12-12 03:54:51.121  7395  7426 I CompanionTest: VIEWER landscape-bigger space 300x420 video 512x288 expected 300x168 got 300x169 at 0,126
+12-12 03:54:58.325  7395  7426 I CompanionTest: VIEWER still magenta per capture [188763, 0, 0, 0, 0, 0, 0, 0]
+12-12 03:55:04.283  7395  7426 I CompanionTest: VIEWER gif-portrait space 900x560 video 48x96 expected 280x560 got 280x560 at 310,0
+12-12 03:55:09.132  7357  7357 I AndroidRuntime: VM exiting with result code 0.
+12-12 03:55:15.385 14654 14654 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-12 03:55:15.405 14654 14654 I AndroidRuntime: Using default boot image
+12-12 03:55:15.405 14654 14654 I AndroidRuntime: Leaving lock profiling enabled
+12-12 03:55:15.616 14654 14654 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-12 03:55:18.102 14668 14687 I SCREENS : matches=true entries=125
+12-12 03:55:25.844 14668 14687 I SCREENS : shot library-all-light on Library
+12-12 03:55:28.852 14668 14687 I SCREENS : shot library-peek on Library
+12-12 03:55:30.011 14668 14687 I SCREENS : tap Sort and Filter at Rect(2935, 126 - 3016, 207)
+12-12 03:55:31.540 14668 14687 I SCREENS : shot library-filter-menu on Library
+12-12 03:55:35.399 14668 14687 I SCREENS : shot library-months-light on Library
+12-12 03:55:38.122 14668 14687 I SCREENS : shot library-years-light on Library
+12-12 03:55:42.328 14668 14687 I SCREENS : shot collections-light on Albums
+12-12 03:55:42.644 14668 14687 I SCREENS : Holiday tile at Rect(141, 1636 - 268, 1680)
+12-12 03:55:44.765 14668 14687 I SCREENS : shot collections-pin-menu on Albums
+12-12 03:55:44.990 14668 14687 I SCREENS : Pin item at null
+12-12 03:55:46.508 14668 14687 I SCREENS : shot collections-pinned on Albums
+12-12 03:55:49.726 14668 14687 I SCREENS : shot collections-lower-light on Albums
+12-12 03:55:52.424 14668 14687 I SCREENS : shot search-light on Search
+12-12 03:55:57.107 14668 14687 I SCREENS : shot viewer-light on Viewer
+12-12 03:55:57.342 14668 14687 I SCREENS : tap More at fallback
+12-12 03:55:58.864 14668 14687 I SCREENS : shot viewer-menu-light on Viewer
+12-12 03:56:00.060 14668 14687 I SCREENS : tap Live Photo effects at Rect(32, 253 - 229, 321)
+12-12 03:56:01.593 14668 14687 I SCREENS : shot viewer-live-light on Viewer
+12-12 03:56:02.629 14668 14687 I SCREENS : tap Delete at Rect(2814, 154 - 2868, 208)
+12-12 03:56:04.149 14668 14687 I SCREENS : shot viewer-delete-confirm on Viewer
+12-12 03:56:05.203 14668 14687 I SCREENS : tap More at Rect(2940, 154 - 2994, 208)
+12-12 03:56:06.449 14668 14687 I SCREENS : tap Hide at fallback
+12-12 03:56:07.978 14668 14687 I SCREENS : shot viewer-hide-confirm on Viewer
+12-12 03:56:11.429 14668 14687 I SCREENS : shot viewer-pull on Library
+12-12 03:56:17.708 14668 14687 I SCREENS : shot viewer-pinch on Library
+12-12 03:56:25.653 14668 14687 I SCREENS : shot viewer-qr on Viewer
+12-12 03:56:31.856 14668 14687 I SCREENS : shot viewer-burst on Viewer
+12-12 03:56:32.090 14668 14687 I SCREENS : burst Select at Rect(361, 253 - 529, 321)
+12-12 03:56:35.125 14668 14687 I SCREENS : shot viewer-burst-picker on Viewer
+12-12 03:56:35.318 14668 14687 I SCREENS : tap Done at fallback
+12-12 03:56:36.838 14668 14687 I SCREENS : shot viewer-burst-keep on Viewer
+12-12 03:56:41.529 14668 14668 I VIEWER  : info swipe up
+12-12 03:56:42.020 14668 14668 I VIEWER  : info swipe let go at 0.67, 0 px/s
+12-12 03:56:45.028 14668 14687 I SCREENS : shot viewer-info-light on Viewer
+12-12 03:56:45.242 14668 14687 I SCREENS : info panel open: true
+12-12 03:56:48.487 14668 14687 I SCREENS : shot viewer-full-light on Viewer
+12-12 03:56:49.779 14668 14687 I SCREENS : strip at null
+12-12 03:56:53.119 14668 14687 I SCREENS : shot viewer-strip-light on Viewer
+12-12 03:56:58.143 14668 14687 I SCREENS : shot viewer-video-light on Viewer
+12-12 03:57:03.479 14668 14687 I SCREENS : progress bar at Rect(800, 1757 - 2248, 1865)
+12-12 03:57:04.413 14668 14668 I VIEWER  : progress bar held: frames
+12-12 03:57:05.511 14668 14687 I SCREENS : shot viewer-frames-held-light on Viewer
+12-12 03:57:11.265 14668 14668 I VIEWER  : progress bar held: frames
+12-12 03:57:13.035 14668 14687 I SCREENS : shot viewer-frames-light on Viewer
+12-12 03:57:19.317 14668 14687 I SCREENS : shot viewer-frames-after-light on Viewer

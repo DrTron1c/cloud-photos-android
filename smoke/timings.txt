@@ -1,0 +1,12 @@
+12-12 03:52:33.987  7395  7426 I CompanionTest: STRIPZOOM held: target 1.0 zoom 1.0
+12-12 03:52:34.381  7395  7426 I CompanionTest: STRIPZOOM slot 115.5 px, seeks [3003, 3036, 3069, 3102, 3135], frame 3135000
+12-12 03:52:34.439  7395  7426 I CompanionTest: STRIPZOOM flick: zoom 1.0, frame 3201000
+12-12 03:52:36.293  7395  7426 I CompanionTest: STRIPZOOM swipe from 3184.4573 to 9421.5, zoom 0.0
+12-12 03:52:47.508  7395  7426 I CompanionTest: ACCURACY bframes-hevc.mov: 90 frames [0, 33333, 66666, 100000] … [2933333, 2966666]
+12-12 03:52:57.137  7395  7426 I CompanionTest: ACCURACY bframes-hevc.mov: 22 player pictures looked at
+12-12 03:52:57.155  7395  7426 I CompanionTest: ACCURACY bframes-avc.mp4: 90 frames [0, 33333, 66666, 100000] … [2933333, 2966666]
+12-12 03:53:10.710  7395  7426 I CompanionTest: ACCURACY bframes-avc.mp4: 22 player pictures looked at
+12-12 03:53:10.723  7395  7426 I CompanionTest: ACCURACY problems: []
+12-12 03:53:21.229  7395  7426 I QUICKSTART: fetched-ahead video started in 30 ms, 0 bytes downloaded meanwhile
+12-12 03:53:21.349  7395  7426 I QUICKSTART: fetched-ahead GIF ready in 6 ms
+12-12 03:53:24.962  7395  7426 I QUICKSTART: video start over a slow line: default 1965 ms, app 465 ms

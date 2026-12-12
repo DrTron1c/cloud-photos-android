@@ -1,0 +1,2 @@
+    topResumedActivity=ActivityRecord{5b59e1 u0 io.github.drtron1c.cloudphotos/.alias.CloudPhotos t8}
+  ResumedActivity: ActivityRecord{5b59e1 u0 io.github.drtron1c.cloudphotos/.alias.CloudPhotos t8}
