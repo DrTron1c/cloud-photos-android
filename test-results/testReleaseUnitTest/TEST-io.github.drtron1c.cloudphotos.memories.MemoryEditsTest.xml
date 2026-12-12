@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.memories.MemoryEditsTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:38:47" hostname="ip-10-0-136-184" time="0.032">
+  <properties/>
+  <testcase name="survivesSavingWithAwkwardText" classname="io.github.drtron1c.cloudphotos.memories.MemoryEditsTest" time="0.026"/>
+  <testcase name="deletesRenamesAndRemovesPhotos" classname="io.github.drtron1c.cloudphotos.memories.MemoryEditsTest" time="0.003"/>
+  <testcase name="hiddenOrDeletedPhotosDropOutOfMadeMemories" classname="io.github.drtron1c.cloudphotos.memories.MemoryEditsTest" time="0.001"/>
+  <testcase name="deletingAMadeMemoryForgetsIt" classname="io.github.drtron1c.cloudphotos.memories.MemoryEditsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

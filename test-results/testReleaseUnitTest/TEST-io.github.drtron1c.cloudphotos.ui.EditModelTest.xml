@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ui.EditModelTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:38:52" hostname="ip-10-0-136-184" time="0.058">
+  <properties/>
+  <testcase name="toneCurveIsUntouchedAtZeroAndMonotonic" classname="io.github.drtron1c.cloudphotos.ui.EditModelTest" time="0.046"/>
+  <testcase name="copiedEditsSurviveBeingStored" classname="io.github.drtron1c.cloudphotos.ui.EditModelTest" time="0.001"/>
+  <testcase name="settingAToolBackToZeroForgetsIt" classname="io.github.drtron1c.cloudphotos.ui.EditModelTest" time="0.0"/>
+  <testcase name="autoBrightensADarkPhotoAndDarkensABrightOne" classname="io.github.drtron1c.cloudphotos.ui.EditModelTest" time="0.005"/>
+  <testcase name="geometryKnowsWhenNothingChanged" classname="io.github.drtron1c.cloudphotos.ui.EditModelTest" time="0.0"/>
+  <testcase name="bounceGoesThereAndBack" classname="io.github.drtron1c.cloudphotos.ui.EditModelTest" time="0.001"/>
+  <testcase name="loopFadesItsEndIntoItsStart" classname="io.github.drtron1c.cloudphotos.ui.EditModelTest" time="0.0"/>
+  <testcase name="ratingsAndKeywords" classname="io.github.drtron1c.cloudphotos.ui.EditModelTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

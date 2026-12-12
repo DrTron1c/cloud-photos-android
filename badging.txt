@@ -1,0 +1,39 @@
+package: name='io.github.drtron1c.cloudphotos' versionCode='124' versionName='1.0.124' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.USE_BIOMETRIC'
+uses-permission: name='android.permission.READ_MEDIA_IMAGES'
+uses-permission: name='android.permission.READ_MEDIA_VIDEO'
+uses-permission: name='android.permission.READ_MEDIA_VISUAL_USER_SELECTED'
+uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='32'
+uses-permission: name='com.android.launcher.permission.INSTALL_SHORTCUT'
+uses-permission: name='android.permission.MANAGE_MEDIA'
+uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'
+uses-permission: name='android.permission.REQUEST_DELETE_PACKAGES'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='android.permission.USE_FINGERPRINT'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='io.github.drtron1c.cloudphotos.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'Cloud Photos'
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): false
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V3.0 Signer: certificate DN: CN=Cloud Photos, O=DrTron1c
+V3.0 Signer: certificate SHA-256 digest: 81dbf823d7e6a04e52042a5f15c5cba31e301d75d81e270e4abb2e6434829029
+V3.0 Signer: certificate SHA-1 digest: c40ea84a2d04d297fbbc88d08bab968bbdf39142
+V3.0 Signer: certificate MD5 digest: 17a2e5f787caa7e83673dd3bdc200113
+V3.0 Signer: key algorithm: RSA
+V3.0 Signer: key size (bits): 3072
+V3.0 Signer: public key SHA-256 digest: 8874accf18a3957e0d622ac1e3694a60915387bb8bf2fd449348e8c485a088b8
+V3.0 Signer: public key SHA-1 digest: f60d8b1a8b3c5c2ec14549fa6bee6b4f76bda1f2
+V3.0 Signer: public key MD5 digest: d9de34a33def69ad4397388d807d8498
+-rw-r--r-- 1 runner runner 32843488 Dec 12 03:44 CloudPhotos.apk

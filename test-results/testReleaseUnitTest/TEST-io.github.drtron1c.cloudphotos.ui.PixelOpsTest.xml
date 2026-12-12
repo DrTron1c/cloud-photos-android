@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ui.PixelOpsTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:38:52" hostname="ip-10-0-136-184" time="0.059">
+  <properties/>
+  <testcase name="definitionDeepensTheContrastAroundEdges" classname="io.github.drtron1c.cloudphotos.ui.PixelOpsTest" time="0.007"/>
+  <testcase name="reachFollowsThePictureSize" classname="io.github.drtron1c.cloudphotos.ui.PixelOpsTest" time="0.0"/>
+  <testcase name="noiseReductionSmoothsGrainButKeepsTheEdge" classname="io.github.drtron1c.cloudphotos.ui.PixelOpsTest" time="0.009"/>
+  <testcase name="nothingChangesAtZero" classname="io.github.drtron1c.cloudphotos.ui.PixelOpsTest" time="0.0"/>
+  <testcase name="bandsGiveTheSameAsTheWhole" classname="io.github.drtron1c.cloudphotos.ui.PixelOpsTest" time="0.042"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

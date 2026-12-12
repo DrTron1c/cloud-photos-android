@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ui.PeriodsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:38:52" hostname="ip-10-0-136-184" time="0.101">
+  <properties/>
+  <testcase name="yearsNewestFirst" classname="io.github.drtron1c.cloudphotos.ui.PeriodsTest" time="0.008"/>
+  <testcase name="anyOrderAndGaps" classname="io.github.drtron1c.cloudphotos.ui.PeriodsTest" time="0.0"/>
+  <testcase name="monthsOldestFirst" classname="io.github.drtron1c.cloudphotos.ui.PeriodsTest" time="0.093"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

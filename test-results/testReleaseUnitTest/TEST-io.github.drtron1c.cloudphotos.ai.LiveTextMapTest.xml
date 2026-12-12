@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ai.LiveTextMapTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:38:45" hostname="ip-10-0-136-184" time="0.074">
+  <properties/>
+  <testcase name="selectAllAndHighlights" classname="io.github.drtron1c.cloudphotos.ai.LiveTextMapTest" time="0.068"/>
+  <testcase name="longPressAwayFromTextSelectsNothing" classname="io.github.drtron1c.cloudphotos.ai.LiveTextMapTest" time="0.0"/>
+  <testcase name="handlesMoveLetterByLetter" classname="io.github.drtron1c.cloudphotos.ai.LiveTextMapTest" time="0.0"/>
+  <testcase name="longPressOnAWordSelectsThatWord" classname="io.github.drtron1c.cloudphotos.ai.LiveTextMapTest" time="0.0"/>
+  <testcase name="draggingGrowsTheSelectionWordByWordAcrossLines" classname="io.github.drtron1c.cloudphotos.ai.LiveTextMapTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

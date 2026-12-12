@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ui.AutoStraightenTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:38:52" hostname="ip-10-0-136-184" time="0.532">
+  <properties/>
+  <testcase name="findsHowFarTheHorizonIsTurned" classname="io.github.drtron1c.cloudphotos.ui.AutoStraightenTest" time="0.417"/>
+  <testcase name="noiseHasNothingToGoBy" classname="io.github.drtron1c.cloudphotos.ui.AutoStraightenTest" time="0.031"/>
+  <testcase name="levelStaysLevel" classname="io.github.drtron1c.cloudphotos.ui.AutoStraightenTest" time="0.077"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
