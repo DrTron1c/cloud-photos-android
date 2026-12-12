@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:39:01" hostname="runnervmdxvd2" time="0.012">
+  <properties/>
+  <testcase name="seeksAimHalfwayIntoTheGapBeforeTheFrame" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.004"/>
+  <testcase name="beyondTheKnownFramesItEstimates" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.002"/>
+  <testcase name="unevenFramesAreSteppedThroughExactly" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.0"/>
+  <testcase name="preciseTimecode" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.0"/>
+  <testcase name="zoomGoesFromTheWholeVideoToOneFramePerSlot" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.0"/>
+  <testcase name="zoomedOutTheStripIsAboutTwoSecondsASlot" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.0"/>
+  <testcase name="windowsJoinWhenTheyMeet" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.003"/>
+  <testcase name="findsTheFrameShowingAtATime" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.0"/>
+  <testcase name="stepsOneRealFrameAtATime" classname="io.github.drtron1c.cloudphotos.ui.FrameTimelineTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

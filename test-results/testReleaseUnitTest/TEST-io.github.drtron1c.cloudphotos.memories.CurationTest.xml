@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.memories.CurationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:38:56" hostname="runnervmdxvd2" time="0.031">
+  <properties/>
+  <testcase name="groupsArePeopleSeenTogether" classname="io.github.drtron1c.cloudphotos.memories.CurationTest" time="0.022"/>
+  <testcase name="featuredSkipsScreenshotsAndKeepsCovers" classname="io.github.drtron1c.cloudphotos.memories.CurationTest" time="0.007"/>
+  <testcase name="wallpapersPreferUprightAndSkipPanoramas" classname="io.github.drtron1c.cloudphotos.memories.CurationTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.update.ReleaseParserTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:39:02" hostname="runnervmdxvd2" time="0.042">
+  <properties/>
+  <testcase name="bundledChangelogParses" classname="io.github.drtron1c.cloudphotos.update.ReleaseParserTest" time="0.007"/>
+  <testcase name="readsTheVersionFile" classname="io.github.drtron1c.cloudphotos.update.ReleaseParserTest" time="0.007"/>
+  <testcase name="noApkMeansNoRelease" classname="io.github.drtron1c.cloudphotos.update.ReleaseParserTest" time="0.001"/>
+  <testcase name="readsBuildApkAndNotes" classname="io.github.drtron1c.cloudphotos.update.ReleaseParserTest" time="0.025"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

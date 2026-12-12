@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.vpn.VpnPickerTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:39:02" hostname="runnervmdxvd2" time="0.236">
+  <properties/>
+  <testcase name="readsWireGuardConfig" classname="io.github.drtron1c.cloudphotos.vpn.VpnPickerTest" time="0.059"/>
+  <testcase name="bundledListHasFreeServers" classname="io.github.drtron1c.cloudphotos.vpn.VpnPickerTest" time="0.029"/>
+  <testcase name="flags" classname="io.github.drtron1c.cloudphotos.vpn.VpnPickerTest" time="0.024"/>
+  <testcase name="closestFreeCountryFromAthensIsRomania" classname="io.github.drtron1c.cloudphotos.vpn.VpnPickerTest" time="0.124"/>
+  <system-out><![CDATA[FREE COUNTRIES [Canada, Japan, Mexico, Netherlands, Norway, Poland, Romania, Singapore, Switzerland, United States]
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

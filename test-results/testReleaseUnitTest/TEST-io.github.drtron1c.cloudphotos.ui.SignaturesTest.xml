@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ui.SignaturesTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:39:02" hostname="runnervmdxvd2" time="0.005">
+  <properties/>
+  <testcase name="ignoresDamagedEntries" classname="io.github.drtron1c.cloudphotos.ui.SignaturesTest" time="0.001"/>
+  <testcase name="roundTripsLinesAndBreaks" classname="io.github.drtron1c.cloudphotos.ui.SignaturesTest" time="0.002"/>
+  <testcase name="keepsOnlyTheNewestFew" classname="io.github.drtron1c.cloudphotos.ui.SignaturesTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

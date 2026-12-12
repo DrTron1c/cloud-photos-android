@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ui.SearchQueryTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:39:02" hostname="runnervmdxvd2" time="0.013">
+  <properties/>
+  <testcase name="fileNamesStillWork" classname="io.github.drtron1c.cloudphotos.ui.SearchQueryTest" time="0.006"/>
+  <testcase name="redHatLate2026" classname="io.github.drtron1c.cloudphotos.ui.SearchQueryTest" time="0.001"/>
+  <testcase name="seasonsAndRelative" classname="io.github.drtron1c.cloudphotos.ui.SearchQueryTest" time="0.002"/>
+  <testcase name="mediaTypeWords" classname="io.github.drtron1c.cloudphotos.ui.SearchQueryTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

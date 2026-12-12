@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:39:02" hostname="runnervmdxvd2" time="0.006">
+  <properties/>
+  <testcase name="theItemOnScreenOpensOutInTheMiddle" classname="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" time="0.001"/>
+  <testcase name="namesIphoneLensesFromTheirFocalLength" classname="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" time="0.0"/>
+  <testcase name="progressBarFollowsTheFinger" classname="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" time="0.0"/>
+  <testcase name="glassStretchesTowardTheFingerAndGivesLessTheFurtherItGoes" classname="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" time="0.0"/>
+  <testcase name="pulledDownThePhotoShrinksAndTheBackgroundFades" classname="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" time="0.0"/>
+  <testcase name="cameraCellsReadLikeIphone" classname="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" time="0.0"/>
+  <testcase name="swipingHandsOverSmoothly" classname="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" time="0.001"/>
+  <testcase name="aWindowOfTheListLaysOutTheSame" classname="io.github.drtron1c.cloudphotos.ui.ViewerFormatTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

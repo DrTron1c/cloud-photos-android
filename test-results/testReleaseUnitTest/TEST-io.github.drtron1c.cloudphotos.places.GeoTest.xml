@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.drtron1c.cloudphotos.places.GeoTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-12T03:39:00" hostname="runnervmdxvd2" time="0.419">
+  <properties/>
+  <testcase name="namesBigCitiesAndTheirSuburbs" classname="io.github.drtron1c.cloudphotos.places.GeoTest" time="0.12"/>
+  <testcase name="findsPlacesByName" classname="io.github.drtron1c.cloudphotos.places.GeoTest" time="0.228"/>
+  <testcase name="farFromAnyTownIsUnnamed" classname="io.github.drtron1c.cloudphotos.places.GeoTest" time="0.068"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
