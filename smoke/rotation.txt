@@ -1,0 +1,4 @@
+1 old:      Success
+2 rotated:  Success
+3 old key:  adb: failed to install rotation/3-old-again.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package io.github.drtron1c.cloudphotos.launcher signatures do not match newer version; ignoring!]
+signer now:  signatures=PackageSignatures{3a90f49 version:3, signatures:[f785039b], past signatures:[cfc32180 flags: 17, f785039b flags: 17]} 

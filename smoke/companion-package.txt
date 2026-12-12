@@ -1,0 +1,5 @@
+        8efa68a io.github.drtron1c.cloudphotos.launcher/.LaunchActivity filter b8424fb
+          Category: "android.intent.category.LAUNCHER"
+  [io.github.drtron1c.cloudphotos.launcher]
+  Package [io.github.drtron1c.cloudphotos.launcher] (60c1bd3):
+    pkg=Package{bd45310 io.github.drtron1c.cloudphotos.launcher}

@@ -1,0 +1,168 @@
+INSTRUMENTATION_STATUS: class=io.github.drtron1c.cloudphotos.ui.ScreensOnDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+io.github.drtron1c.cloudphotos.ui.ScreensOnDeviceTest:
+INSTRUMENTATION_STATUS: test=photographTheMainScreens
+INSTRUMENTATION_STATUS_CODE: 1
+s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name color
+s_glBindAttribLocation: bind attrib 2 name localCoord
+INSTRUMENTATION_STATUS: class=io.github.drtron1c.cloudphotos.ui.ScreensOnDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=photographTheMainScreens
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 325.542
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+ui-albums-new-menu.png
+ui-collections-dark.png
+ui-collections-light.png
+ui-collections-lower-dark.png
+ui-collections-lower-light.png
+ui-collections-pin-menu.png
+ui-collections-pinned.png
+ui-device-access.png
+ui-device-albums.png
+ui-device-collections-lower.png
+ui-device-collections.png
+ui-device-months.png
+ui-device-recently-added.png
+ui-device-settings-bottom.png
+ui-device-settings-lower.png
+ui-device-settings.png
+ui-device-sort-filter.png
+ui-device-tab.png
+ui-device-viewer.png
+ui-device-years.png
+ui-editor-crop-auto.png
+ui-editor-dark.png
+ui-editor-light.png
+ui-editor-live.png
+ui-editor-markup-moved.png
+ui-editor-markup-square.png
+ui-editor-menu.png
+ui-editor-video-turned.png
+ui-editor-video.png
+ui-import.png
+ui-library-all-dark.png
+ui-library-all-light.png
+ui-library-filter-menu.png
+ui-library-months-dark.png
+ui-library-months-light.png
+ui-library-peek.png
+ui-library-years-dark.png
+ui-library-years-light.png
+ui-memories.png
+ui-phone-info-dark.png
+ui-phone-info-light.png
+ui-phone-video-dark.png
+ui-phone-video-light.png
+ui-phone-viewer-dark.png
+ui-phone-viewer-light.png
+ui-photo-shuffle.png
+ui-photos-shortcut-collections.png
+ui-photos-shortcut.png
+ui-search-dark.png
+ui-search-light.png
+ui-search-typing.png
+ui-share-options.png
+ui-slideshow-options.png
+ui-stickers.png
+ui-viewer-burst-keep.png
+ui-viewer-burst-picker.png
+ui-viewer-burst.png
+ui-viewer-dark.png
+ui-viewer-delete-confirm.png
+ui-viewer-frames-after-dark.png
+ui-viewer-frames-after-light.png
+ui-viewer-frames-dark.png
+ui-viewer-frames-held-dark.png
+ui-viewer-frames-held-light.png
+ui-viewer-frames-light.png
+ui-viewer-full-dark.png
+ui-viewer-full-light.png
+ui-viewer-hide-confirm.png
+ui-viewer-info-dark.png
+ui-viewer-info-light.png
+ui-viewer-light.png
+ui-viewer-live-dark.png
+ui-viewer-live-light.png
+ui-viewer-menu-dark.png
+ui-viewer-menu-light.png
+ui-viewer-pinch.png
+ui-viewer-pull.png
+ui-viewer-qr.png
+ui-viewer-strip-dark.png
+ui-viewer-strip-light.png
+ui-viewer-video-dark.png
+ui-viewer-video-light.png
+12-12 03:55:56.228 14032 14051 I SCREENS : shot editor-video-turned on Editor
+12-12 03:55:59.202 14032 14051 I SCREENS : shot share-options on Library
+12-12 03:56:00.890 14032 14051 I SCREENS : shot photo-shuffle on Library
+12-12 03:56:02.577 14032 14051 I SCREENS : shot import on Import
+12-12 03:56:05.727 14032 14051 I SCREENS : shot albums-new-menu on AllAlbums
+12-12 03:56:09.192 14032 14051 I SCREENS : shot memories on Memories
+12-12 03:56:14.256 14032 14051 I SCREENS : shot search-typing on Search
+12-12 03:56:19.021 14032 14051 I SCREENS : tap Options at Rect(2940, 45 - 2994, 99)
+12-12 03:56:20.534 14032 14051 I SCREENS : shot slideshow-options on Slideshow
+12-12 03:56:22.685 14032 14051 I SCREENS : shot stickers on Library
+12-12 03:56:25.042 14032 14051 I SCREENS : shot device-access on Device
+12-12 03:56:29.211 14032 14051 I SCREENS : shot device-tab on Device
+12-12 03:56:29.401 14032 14051 I SCREENS : tap Sort and Filter at Rect(2517, 126 - 2598, 207)
+12-12 03:56:30.924 14032 14051 I SCREENS : shot device-sort-filter on Device
+12-12 03:56:35.222 14032 14051 I SCREENS : shot device-months on Device
+12-12 03:56:38.360 14032 14051 I SCREENS : shot device-years on Device
+12-12 03:56:43.604 14032 14051 I SCREENS : shot device-viewer on Viewer
+12-12 03:56:45.045 14032 14051 I SCREENS : tap Collections on This Device at Rect(2616, 126 - 2917, 207)
+12-12 03:56:48.070 14032 14051 I SCREENS : shot device-collections on DeviceCollections
+12-12 03:56:51.215 14032 14051 I SCREENS : shot device-collections-lower on DeviceCollections
+12-12 03:56:53.851 14032 14051 I SCREENS : shot device-albums on DeviceCollections › DeviceAlbums
+12-12 03:56:56.502 14032 14051 I SCREENS : shot device-recently-added on DeviceCollections › Grid
+12-12 03:56:59.183 14032 14051 I SCREENS : shot device-settings on DeviceSettings
+12-12 03:57:02.334 14032 14051 I SCREENS : shot device-settings-lower on DeviceSettings
+12-12 03:57:05.465 14032 14051 I SCREENS : shot device-settings-bottom on DeviceSettings
+12-12 03:57:10.428 14032 14051 I SCREENS : shot photos-shortcut on Device
+12-12 03:57:13.617 14032 14051 I SCREENS : shot photos-shortcut-collections on Device
+12-12 03:57:19.283 14032 14051 I SCREENS : shot library-all-dark on Library
+12-12 03:57:21.997 14032 14051 I SCREENS : shot library-months-dark on Library
+12-12 03:57:24.658 14032 14051 I SCREENS : shot library-years-dark on Library
+12-12 03:57:28.810 14032 14051 I SCREENS : shot collections-dark on Albums
+12-12 03:57:31.977 14032 14051 I SCREENS : shot collections-lower-dark on Albums
+12-12 03:57:34.630 14032 14051 I SCREENS : shot search-dark on Search
+12-12 03:57:39.307 14032 14051 I SCREENS : shot viewer-dark on Viewer
+12-12 03:57:39.480 14032 14051 I SCREENS : tap More at Rect(2940, 154 - 2994, 208)
+12-12 03:57:41.000 14032 14051 I SCREENS : shot viewer-menu-dark on Viewer
+12-12 03:57:41.978 14032 14051 I SCREENS : tap Live Photo effects at Rect(32, 253 - 229, 321)
+12-12 03:57:43.491 14032 14051 I SCREENS : shot viewer-live-dark on Viewer
+12-12 03:57:44.532 14032 14032 I VIEWER  : info swipe up
+12-12 03:57:44.926 14032 14032 I VIEWER  : info swipe let go at 0.67, 0 px/s
+12-12 03:57:47.928 14032 14051 I SCREENS : shot viewer-info-dark on Viewer
+12-12 03:57:48.073 14032 14051 I SCREENS : info panel open: false
+12-12 03:57:51.290 14032 14051 I SCREENS : shot viewer-full-dark on Viewer
+12-12 03:57:52.482 14032 14051 I SCREENS : strip at Rect(0, 1752 - 3048, 1865)
+12-12 03:57:55.675 14032 14051 I SCREENS : shot viewer-strip-dark on Viewer
+12-12 03:58:00.889 14032 14051 I SCREENS : shot viewer-video-dark on Viewer
+12-12 03:58:02.646 14032 14051 I SCREENS : progress bar at Rect(800, 1757 - 2248, 1865)
+12-12 03:58:03.264 14032 14032 I VIEWER  : progress bar held: frames
+12-12 03:58:04.478 14032 14051 I SCREENS : shot viewer-frames-held-dark on Viewer
+12-12 03:58:09.672 14032 14032 I VIEWER  : progress bar held: frames
+12-12 03:58:11.503 14032 14051 I SCREENS : shot viewer-frames-dark on Viewer
+12-12 03:58:16.609 14032 14051 I SCREENS : shot viewer-frames-after-dark on Viewer
+12-12 03:58:22.243 14032 14051 I SCREENS : shot phone-viewer-dark on Viewer
+12-12 03:58:22.415 14032 14032 I VIEWER  : info swipe up
+12-12 03:58:22.757 14032 14032 I VIEWER  : info swipe let go at 0.67, 0 px/s
+12-12 03:58:25.773 14032 14051 I SCREENS : shot phone-info-dark on Viewer
+12-12 03:58:25.917 14032 14051 I SCREENS : info panel open: true
+12-12 03:58:31.145 14032 14051 I SCREENS : shot phone-video-dark on Viewer
+12-12 03:58:36.211 14032 14051 I SCREENS : shot editor-dark on Editor
+12-12 03:58:39.026 14018 14018 I AndroidRuntime: VM exiting with result code 0.

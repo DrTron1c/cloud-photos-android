@@ -1,0 +1,9 @@
+Starting: Intent { cmp=io.github.drtron1c.cloudphotos/.ui.DevicePhotosActivity }
+    topResumedActivity=ActivityRecord{71e0c1f u0 io.github.drtron1c.cloudphotos/.ui.DevicePhotosActivity t9}
+Starting: Intent { cmp=io.github.drtron1c.cloudphotos/.ui.DevicePhotosActivity }
+Warning: Activity not started, its current task has been brought to the front
+    affinity=10193:io.github.drtron1c.cloudphotos.photos
+    affinity=10193:io.github.drtron1c.cloudphotos
+    affinity=1000:com.android.settings.FallbackHome
+    realActivity={io.github.drtron1c.cloudphotos/io.github.drtron1c.cloudphotos.ui.DevicePhotosActivity}
+    realActivity={io.github.drtron1c.cloudphotos/io.github.drtron1c.cloudphotos.ui.MainActivity}
